@@ -9,12 +9,21 @@ Progress is tracked in `BACKLOG.md` (to do) and `BACKLOG_DONE.md` (done).
 
 ## Setup
 
+Requires Python 3.11 or newer.
+
+Windows:
 ```
-py -3.14 -m venv .venv
+py -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 ```
 
-Place the CASIA-Iris-Interval dataset at `data/CASIA-Iris-Interval/<subject>/<L|R>/*.jpg`. The dataset is not distributed with this repo.
+macOS / Linux:
+```
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+```
+
+Place the CASIA-Iris-Interval dataset at `data/CASIA-Iris-Interval/<subject>/<L|R>/*.jpg`. The dataset is not distributed with this repo. It is only needed to benchmark accuracy; the live app does not need it.
 
 ## Tests
 

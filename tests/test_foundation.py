@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from iris.config import DATASET_DIR
 from iris.dataset import iter_samples
@@ -12,10 +13,9 @@ def test_io_roundtrip_unicode_path(tmp_path):
     assert np.array_equal(read_gray(path), image)
 
 
+@pytest.mark.skipif(not DATASET_DIR.exists(), reason="CASIA dataset not present")
 def test_dataset_index():
     samples = iter_samples()
-    if not DATASET_DIR.exists():
-        return
     assert len(samples) == 2639
     assert {s.eye for s in samples} == {"L", "R"}
     assert samples == sorted(samples, key=lambda s: s.path)

@@ -7,6 +7,12 @@ Work only the **top** item. When its acceptance check passes:
 
 Run every command from the repo root with `.venv\Scripts\python`.
 
+**Portability rule (applies to every step).** The repo must work after a fresh `git clone` on someone else's laptop (Windows, macOS or Linux):
+- Use relative paths via `iris.config` only. No machine-specific paths, no hard-coded camera index (make it configurable, with auto-detect as the default).
+- Pin every dependency in `requirements.txt`, and only use packages that have wheels for the supported Python versions (3.11–3.14).
+- Downloaded models (for example face detectors) are either fetched automatically on first run into a gitignored cache, or committed if their license allows and they are small.
+- **The app must run without the CASIA dataset.** `data/` is only needed for `iris.evaluate` and the pipeline benchmarks. Tests that need it skip cleanly.
+
 **Webcam limit.** CASIA images are near-infrared close-ups with an iris radius of about 100 px. A laptop RGB webcam (cam 0 is 1920×1080, cam 1 is 1280×720) gives a visible-light iris of roughly 15–40 px when the person sits close, and dark irises show little texture. CASIA EER proves the algorithm. The live app depends on getting the person close, a quality gate, several enrollment shots and a vote across several frames, with its threshold calibrated on webcam data.
 
 ---
@@ -88,4 +94,9 @@ Run every command from the repo root with `.venv\Scripts\python`.
 - Collect webcam templates (the user plus volunteers), plot genuine and impostor distances, set the threshold, and record the results in the README.
 - Clean up the README (how it works, results tables, screenshots); expand tests; add `ruff` lint.
 
-**Accept:** a documented webcam false-accept/false-reject rate at the chosen threshold; `pytest -q` and `ruff check .` pass.
+- One-step setup scripts: `setup.bat` (Windows) and `setup.sh` (macOS/Linux) create `.venv` and install the requirements. Matching `run.bat`/`run.sh` start the app.
+
+**Accept:**
+- a documented webcam false-accept/false-reject rate at the chosen threshold;
+- `pytest -q` and `ruff check .` pass;
+- **fresh-clone test:** clone the repo into a temp folder with no `data/`, `db/` or `.venv`, run the setup script, and check that tests pass (dataset tests skipped) and the app starts and opens the camera.
