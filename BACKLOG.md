@@ -2,8 +2,9 @@
 
 Work only the **top** item. When its acceptance check passes:
 1. Move it to `BACKLOG_DONE.md` with the date and the verification result.
-2. Commit locally.
-3. Report, then wait for "start next in line".
+2. Add an entry to `CHANGES.md` (Wrong / Fix / How / Where / Why / Result, citing the `IMPROVEMENT_PLAN.md` defect numbers).
+3. Commit locally, one commit per step, so `git diff prototype HEAD` can show the full before/after.
+4. Report, then wait for "start next in line".
 
 Run every command from the repo root with `.venv\Scripts\python`.
 
@@ -88,3 +89,11 @@ Run every command from the repo root with `.venv\Scripts\python`.
 - a documented webcam false-accept/false-reject rate at the chosen threshold;
 - `pytest -q` and `ruff check .` pass;
 - **fresh-clone test:** clone the repo into a temp folder with no `data/`, `db/` or `.venv`, run the setup script, and check that tests pass (dataset tests skipped) and the app starts and opens the camera.
+
+## S9. Final before/after comparison
+**Goal:** a report comparing the original prototype (tag `prototype`) with the finished system.
+- `COMPARISON.md`: for each defect in `IMPROVEMENT_PLAN.md` §2, what was wrong, what fixed it, how, where (files and commits) and why, built from `CHANGES.md` and `git diff prototype HEAD`.
+- A metrics table comparing the S2 baseline with the final CASIA and webcam results.
+- A list of the removed legacy files and their replacements.
+
+**Accept:** every defect in `IMPROVEMENT_PLAN.md` §2 is listed as fixed or explicitly deferred, and each one links to its commit.
