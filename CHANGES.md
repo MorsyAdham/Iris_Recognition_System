@@ -106,3 +106,25 @@ Each entry uses the same fields:
   | iris code (S4) | **1.14%** | 1.19% | 1.69% | 4.65 | **97.4%** |
 
   The genuine mean HD is 0.29 and the impostor mean HD is 0.48.
+
+## S5. Enrollment database + 1:N identification
+- **Wrong:**
+  - [1] Nothing decided "same person / different person": `recognition/` was empty, there was no store of enrolled people and no way to say "not registered".
+  - The plan's stretch goal (an enroll/verify demo, §3 Phase 5) had no back end.
+- **Fix:** an enrollment database with open-set 1:N identification, the back end for the register and identify screens.
+- **How:**
+  - Store: `db/users.json` (UTF-8, so Arabic names work) plus one `.npz` template file per capture and an optional PNG thumbnail, in a folder named by a random user id. The gallery is packed into uint64 words once, when the database is loaded or changed.
+  - Enrollment needs at least 3 good captures (≥ 25% valid bits) for each eye it is given. One eye is enough, because 103 of the 249 CASIA subjects have only one eye, and on a webcam one eye may be hidden.
+  - Identification: each probe eye is matched only against the same eye of every user (L and R are different irises), with ±8 column shifts. Each user keeps their best template per eye, the two eyes are averaged when both are present, and the lowest score wins. The result carries the distance and the best candidate even when it is unknown.
+  - Threshold: the verification EER threshold (0.45) is far too loose for 1:N. Each probe is compared with hundreds of templates, so a per-comparison 1% false accept rate becomes about 87% open-set false accepts. The threshold was taken from the enrolled half only (impostor scores with the probe's own user removed): 0.413 at 0.1% and 0.422 at 1%, rounded down to 0.40 because the impostor tail is steep. It was not tuned on the half the false accept rate is reported on.
+- **Where:** `iris/database.py`, `tests/test_database.py`, `README.md`.
+- **Why:** the live app has to name an enrolled person and also say "not registered", so it needs a store and a calibrated reject decision, not just a nearest neighbour.
+- **Result:** CASIA simulation, seed 0, half the subjects enrolled (112 users, 537 templates), threshold 0.40:
+
+  | Probe | Rank-1 | Correct identify | False reject | Misidentify | False accept (unenrolled) |
+  |---|---|---|---|---|---|
+  | one eye (823 known / 1239 unknown) | 99.8% | 99.3% | 0.7% | 0.0% | 0.0% |
+  | both eyes fused (326 / 428) | 100% | 100% | 0.0% | 0.0% | 0.0% |
+
+  Seeds 1 and 2 give a one-eye false accept rate of 0.08% and 0.15%.
+

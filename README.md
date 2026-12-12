@@ -62,8 +62,23 @@ Writes `metrics.json` (EER, FRR at FAR 0.1% and 1%, d′, rank-1), a score histo
 | legacy 8-dim Gabor (baseline) | 15.6% | 54.0% | 1.85 | 26.5% |
 | iris code, log-Gabor, masked Hamming | **1.14%** | 1.19% | 4.65 | 97.4% |
 
+## Enrollment and identification
+
+`iris/database.py` keeps enrolled users in `db/` (gitignored): `users.json` (id, name, created), the iris templates per eye and an optional thumbnail. `Database.enroll(name, captures)` needs at least 3 good captures (≥ 25% valid bits) for each eye it is given, and at least one eye. `Database.identify({"L": t, "R": t})` compares each eye only with enrolled templates of the same eye, keeps each user's best distance per eye and averages the two eyes when both are available. It returns the best user, or unknown when the distance is above the threshold (default 0.40).
+
+```
+.venv\Scripts\python -m iris.database --simulate    # needs python -m iris.pipeline first
+```
+
+The simulation enrolls half of the CASIA subjects (first 3 images per eye; 112 users, 537 templates) and probes with their remaining images and with every image of the other half, who must come back unknown. Seed 0, threshold 0.40:
+
+| Probe | Rank-1 | Correct identify | False reject | Misidentify | False accept (unenrolled) |
+|---|---|---|---|---|---|
+| one eye (823 known / 1239 unknown) | 99.8% | 99.3% | 0.7% | 0.0% | 0.0% |
+| both eyes fused (326 / 428) | 100% | 100% | 0.0% | 0.0% | 0.0% |
+
 ## Layout
 
-- `iris/`: the package, containing shared config, Unicode-safe image I/O, the dataset index, segmentation (`segment.py`), rubber-sheet normalization (`normalize.py`), iris-code encoding (`encode.py`), the template pipeline (`pipeline.py`), template matching (`match.py`) and the evaluation harness (`evaluate.py`).
+- `iris/`: the package, containing shared config, Unicode-safe image I/O, the dataset index, segmentation (`segment.py`), rubber-sheet normalization (`normalize.py`), iris-code encoding (`encode.py`), the template pipeline (`pipeline.py`), template matching (`match.py`), the evaluation harness (`evaluate.py`) and the enrollment database with 1:N identification (`database.py`).
 - The original prototype scripts were removed in S4. `git checkout prototype` shows them.
 - `tests/`: the pytest suite.

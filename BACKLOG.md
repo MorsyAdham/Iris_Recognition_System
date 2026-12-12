@@ -18,15 +18,6 @@ Run every command from the repo root with `.venv\Scripts\python`.
 
 ---
 
-## S5. Enrollment database + 1:N identification
-**Goal:** the back end for register and identify.
-- `iris/database.py`: a local store in `db/` (gitignored) holding users (id, name, created), several templates per eye and a thumbnail.
-- `identify(templates) -> (user | None, distance, per-eye detail)`. Best match over all enrolled templates; fuse the left and right eyes when both are available; return "unknown" when the distance is above the threshold.
-- `enroll(name, captures)` requires ≥ 3 good captures per eye.
-- Unit tests with synthetic templates; a CASIA simulation that enrolls half the identities and checks that the other half come back "unknown".
-
-**Accept:** the CASIA simulation gives good rank-1 accuracy for enrolled identities and a low false-accept rate for unenrolled ones (numbers recorded); tests pass.
-
 ## S6. Live camera pipeline
 **Goal:** go from a webcam frame to a quality-checked eye crop and then to a template.
 - Add dependencies: `mediapipe` (Face Mesh with iris landmarks gives the eye corners and the iris center and radius). The fallback is OpenCV YuNet or Haar cascades.
