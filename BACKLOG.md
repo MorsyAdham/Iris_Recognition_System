@@ -3,7 +3,7 @@
 Work only the **top** item. When its acceptance check passes:
 1. Move it to `BACKLOG_DONE.md` with the date and the verification result.
 2. Add an entry to `CHANGES.md` (Wrong / Fix / How / Where / Why / Result, citing the `IMPROVEMENT_PLAN.md` defect numbers).
-3. Commit locally, one commit per step, so `git diff prototype HEAD` can show the full before/after.
+3. Commit (one commit per step) and push to `origin main`, so `git diff prototype HEAD` can show the full before/after.
 4. Report, then wait for "start next in line".
 
 Run every command from the repo root with `.venv\Scripts\python`.
