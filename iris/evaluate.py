@@ -15,10 +15,11 @@ from typing import Callable
 import numpy as np
 
 from .config import RESULTS_DIR
-from .match import euclidean_distance
+from .match import euclidean_distance, hamming_packed, pack_code
 
 EVAL_DIR = RESULTS_DIR / "eval"
-FEATURE_SETS = ("legacy",)
+FEATURE_SETS = ("iriscode", "legacy")
+MAX_SHIFT = 8  # code columns (of 256), about +-11 degrees
 
 # pair_distance(idx_a, idx_b) -> distances, for two equal-length index arrays.
 PairDistance = Callable[[np.ndarray, np.ndarray], np.ndarray]
@@ -66,7 +67,7 @@ def impostor_pairs(identities, max_pairs: int, rng: np.random.Generator) -> np.n
     return np.array(sorted(found))
 
 
-def batched(pair_distance: PairDistance, pairs: np.ndarray, batch: int = 200_000) -> np.ndarray:
+def batched(pair_distance: PairDistance, pairs: np.ndarray, batch: int = 20_000) -> np.ndarray:
     out = [pair_distance(pairs[k:k + batch, 0], pairs[k:k + batch, 1]) for k in range(0, len(pairs), batch)]
     return np.concatenate(out) if out else np.empty(0)
 
@@ -109,7 +110,7 @@ def rank1_accuracy(templates: TemplateSet) -> tuple[float, int, int]:
     gallery = np.sort(first)
     probes = np.setdiff1d(np.arange(len(ids)), gallery)
     correct = 0
-    chunk = max(1, 200_000 // len(gallery))
+    chunk = max(1, 20_000 // len(gallery))
     for k in range(0, len(probes), chunk):
         p = probes[k:k + chunk]
         pa = np.repeat(p, len(gallery))
@@ -195,12 +196,32 @@ def load_legacy(features_dir: Path = RESULTS_DIR / "features") -> TemplateSet:
     """Legacy 8-dim Gabor mean/std vectors, z-scored per dimension, Euclidean distance."""
     paths = sorted(p for p in features_dir.rglob("*.npy") if p.parent.name in ("L", "R"))
     if not paths:
-        raise SystemExit(f"No legacy features in {features_dir}. Run feature_extraction/feature_extraction.py first.")
+        raise SystemExit(f"No legacy features in {features_dir}. They come from the original prototype "
+                         "(git tag `prototype`, feature_extraction/feature_extraction.py).")
     x = np.stack([np.load(p).astype(float).ravel() for p in paths])
     x = (x - x.mean(axis=0)) / (x.std(axis=0) + 1e-12)
     identities = [p.parent.parent.name + p.parent.name for p in paths]
     return TemplateSet(identities, lambda a, b: euclidean_distance(x[a], x[b]),
                        "legacy 8-dim Gabor, z-scored Euclidean")
+
+
+def iriscode_set(identities, codes, max_shift: int = MAX_SHIFT, description: str = "") -> TemplateSet:
+    """TemplateSet over Template objects: masked Hamming distance, best of +-max_shift columns."""
+    c = np.stack([pack_code(t.code) for t in codes])
+    m = np.stack([pack_code(t.mask) for t in codes])
+    return TemplateSet(list(identities), lambda a, b: hamming_packed(c[a], m[a], c[b], m[b], max_shift)[0],
+                       description or f"iris code, masked Hamming, shift +-{max_shift}")
+
+
+def load_iriscode(template_dir: Path = RESULTS_DIR / "templates", max_shift: int = MAX_SHIFT) -> TemplateSet:
+    """Templates written by python -m iris.pipeline."""
+    from .encode import Template
+
+    paths = sorted(p for p in template_dir.rglob("*.npz") if p.parent.name in ("L", "R"))
+    if not paths:
+        raise SystemExit(f"No templates in {template_dir}. Run python -m iris.pipeline first.")
+    identities = [p.parent.parent.name + p.parent.name for p in paths]
+    return iriscode_set(identities, [Template.load(p) for p in paths], max_shift)
 
 
 def main(argv=None) -> None:
@@ -209,9 +230,10 @@ def main(argv=None) -> None:
     parser.add_argument("--run-name", help="output folder under results/eval (default: the feature set name)")
     parser.add_argument("--max-impostors", type=int, default=1_000_000)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--max-shift", type=int, default=MAX_SHIFT, help="iris code: columns to try either way")
     args = parser.parse_args(argv)
 
-    templates = load_legacy()
+    templates = load_iriscode(max_shift=args.max_shift) if args.features == "iriscode" else load_legacy()
     metrics, curves = evaluate(templates, args.max_impostors, args.seed)
     out_dir = EVAL_DIR / (args.run_name or args.features)
     save_run(out_dir, metrics, curves)

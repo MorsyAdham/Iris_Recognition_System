@@ -39,20 +39,31 @@ Place the CASIA-Iris-Interval dataset at `data/CASIA-Iris-Interval/<subject>/<L|
 
 Finds the pupil and iris circles and a noise mask (reflections, eyelids, eyelashes) for every CASIA image. Writes `results/segmentation/index.csv` (circles, ok flag, failure reason, usable-mask fraction), plus debug overlays to `results/debug/random/` (a seeded sample) and `results/debug/failed/`. From code: `iris.segment.segment(gray) -> Segmentation(pupil, iris, mask, ok, reason)`.
 
+## Templates
+
+```
+.venv\Scripts\python -m iris.pipeline [--limit N] [--workers N] [--no-clahe]
+```
+
+For every CASIA image: segment (raw image) → CLAHE → Daugman rubber sheet (`iris/normalize.py`, a 64×512 polar strip, with the noise mask unwrapped the same way) → 1-D log-Gabor along the angle with the phase quantized to 2 bits (`iris/encode.py`). The code is subsampled to 16×256×2 bits, and bits that are masked or have a near-zero filter response are marked invalid. Writes `results/templates/<subject>/<eye>/<stem>.npz` (code, mask, strip, circles) and `results/templates/index.csv`. It runs in parallel, taking about 20 s for all 2639 images.
+
 ## Evaluation
 
 ```
-.venv\Scripts\python -m iris.evaluate --features legacy
+.venv\Scripts\python -m iris.evaluate --features iriscode [--max-shift 8]
 ```
+
+Iris codes are compared by masked fractional Hamming distance, taking the best of ±8 code columns (about ±11°) to absorb head tilt. The `legacy` feature set (the prototype's 8-dim vectors) can only be evaluated if its features are still in `results/features` (git tag `prototype`).
 
 Writes `metrics.json` (EER, FRR at FAR 0.1% and 1%, d′, rank-1), a score histogram and a ROC curve to `results/eval/<run-name>/`. Genuine pairs share an identity (subject + eye); impostor pairs are sampled up to `--max-impostors`.
 
 | Features | EER | FRR@FAR=1% | d′ | Rank-1 |
 |---|---|---|---|---|
 | legacy 8-dim Gabor (baseline) | 15.6% | 54.0% | 1.85 | 26.5% |
+| iris code, log-Gabor, masked Hamming | **1.14%** | 1.19% | 4.65 | 97.4% |
 
 ## Layout
 
-- `iris/`: the package, containing shared config, Unicode-safe image I/O, the dataset index, segmentation (`segment.py`), template matching (`match.py`) and the evaluation harness (`evaluate.py`).
-- `preprocessing/`, `segmentation/`, `feature_extraction/`: the original prototype stage scripts. These are being replaced by `iris/` modules (see the backlog).
+- `iris/`: the package, containing shared config, Unicode-safe image I/O, the dataset index, segmentation (`segment.py`), rubber-sheet normalization (`normalize.py`), iris-code encoding (`encode.py`), the template pipeline (`pipeline.py`), template matching (`match.py`) and the evaluation harness (`evaluate.py`).
+- The original prototype scripts were removed in S4. `git checkout prototype` shows them.
 - `tests/`: the pytest suite.

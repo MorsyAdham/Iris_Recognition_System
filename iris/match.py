@@ -38,3 +38,43 @@ def euclidean_distance(a, b) -> np.ndarray:
     Broadcasts over leading axes, so (N, D) against (N, D) or (D,) works.
     """
     return np.linalg.norm(np.asarray(a, float) - np.asarray(b, float), axis=-1)
+
+
+# ---------------------------------------------------------------- packed, batched
+
+def pack_code(code) -> np.ndarray:
+    """Pack a bool (rows, cols, ...) code into uint64 words per angular column: (cols, words).
+
+    Each column keeps all of its bits together, so a circular column shift is a
+    roll along axis 0 of the packed array.
+    """
+    code = np.asarray(code, dtype=bool)
+    cols = code.shape[1]
+    per_col = np.moveaxis(code, 1, 0).reshape(cols, -1)
+    packed = np.packbits(per_col, axis=1)
+    pad = (-packed.shape[1]) % 8
+    if pad:
+        packed = np.pad(packed, ((0, 0), (0, pad)))
+    return np.ascontiguousarray(packed).view(np.uint64)
+
+
+def hamming_packed(codes_a, masks_a, codes_b, masks_b, max_shift: int = 0) -> tuple[np.ndarray, np.ndarray]:
+    """Vectorized hamming_distance for N pairs of packed templates, each shaped (N, cols, words).
+
+    Returns (distances, best_shifts), both of length N; same rules as
+    hamming_distance (shift applied to b, ties go to the smaller |shift|,
+    1.0 when no bit is valid in both masks).
+    """
+    n = len(codes_a)
+    best = np.ones(n)
+    best_shift = np.zeros(n, dtype=int)
+    for shift in sorted(range(-max_shift, max_shift + 1), key=abs):
+        cb = np.roll(codes_b, shift, axis=1)
+        valid = masks_a & np.roll(masks_b, shift, axis=1)
+        nvalid = np.bitwise_count(valid).sum(axis=(1, 2), dtype=np.int64)
+        ndiff = np.bitwise_count((codes_a ^ cb) & valid).sum(axis=(1, 2), dtype=np.int64)
+        hd = np.where(nvalid > 0, ndiff / np.maximum(nvalid, 1), 1.0)
+        better = hd < best
+        best[better] = hd[better]
+        best_shift[better] = shift
+    return best, best_shift

@@ -24,3 +24,11 @@ Completed steps, newest last. Each entry records the date and how it was verifie
 - `python -m iris.segment` writes `results/segmentation/index.csv` and debug overlays to `results/debug/`.
 - `tests/test_segment.py`: synthetic eye at 0.5x/1x/2x (circles within 2–3 px), mask excludes pupil/reflections/eyelid, featureless images fail, CASIA sample (skips without data).
 - **Verified:** 2639/2639 CASIA images segment ok (100%; ≥ 95% required). Pupil r 25–68 px, iris r 85–122 px (median 106), ratio 0.25–0.59, usable mask fraction median 0.87 (min 0.41). 30 seeded random overlays checked by eye: pupil and iris circles on the boundaries in all 30. The 18 most occluded and the lowest-edge-contrast cases were also checked and looked right. `pytest -q` passes 16 of 16.
+
+## S4. Normalization + iris code (2026-12-12)
+- `iris/normalize.py`: Daugman rubber sheet (non-concentric pupil/iris circles) into a 64×512 strip via `cv2.remap`; the noise mask is unwrapped with nearest neighbour and samples outside the image are masked.
+- `iris/encode.py`: 1-D log-Gabor along the angle (FFT, circular), wavelength 24 columns, sigma/f0 0.5; 2 phase bits per sample; code subsampled to 16×256×2; bits invalid where masked or the response is below 0.1× the row median (fragile bits). `Template` saves/loads `.npz`.
+- `iris/pipeline.py`: `python -m iris.pipeline`, segment (raw) → CLAHE → normalize → encode, parallel, about 20 s for all of CASIA.
+- `iris/match.py`: `pack_code` + `hamming_packed` (batched, uint64 per column, `np.bitwise_count`); `iris/evaluate.py`: `--features iriscode`, `--max-shift` (default 8).
+- Removed the legacy scripts `preprocessing/`, `segmentation/`, `feature_extraction/`, `main.py` and the empty `recognition/`.
+- **Verified:** 2639/2639 templates. `python -m iris.evaluate --features iriscode` (8932 genuine / 1M impostor pairs, seed 0): **EER 1.14%** (S2 baseline 15.6%), FRR@FAR=1% 1.19%, FRR@FAR=0.1% 1.69%, d′ 4.65, **rank-1 97.4%** (395 gallery, 2244 probes). Parameters were set once, up front, and not tuned on CASIA. `pytest -q` passes 23 of 23.

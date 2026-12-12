@@ -18,16 +18,6 @@ Run every command from the repo root with `.venv\Scripts\python`.
 
 ---
 
-## S4. Normalization + iris code (the core identification fix, part 2)
-**Goal:** a real iris template.
-- `iris/normalize.py`: Daugman rubber sheet producing a 64×512 polar strip, with the mask unwrapped the same way.
-- `iris/encode.py`: 1-D log-Gabor along the angular direction, phase quantized to 2 bits per sample, giving a code and a mask code. Templates are saved as `.npz`.
-- `python -m iris.pipeline` runs CLAHE → segment → normalize → encode over CASIA.
-- Rerun S2's evaluation on the iris codes.
-- Remove the legacy stage scripts (`preprocessing/`, `segmentation/`, `feature_extraction/`, `main.py`) once they are replaced.
-
-**Accept:** CASIA EER is a few percent at most (target < 5%) and clearly better than the S2 baseline; rank-1 accuracy is reported; tests pass.
-
 ## S5. Enrollment database + 1:N identification
 **Goal:** the back end for register and identify.
 - `iris/database.py`: a local store in `db/` (gitignored) holding users (id, name, created), several templates per eye and a thumbnail.

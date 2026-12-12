@@ -83,3 +83,26 @@ Each entry uses the same fields:
 - **Where:** `iris/segment.py`, `tests/test_segment.py`, `README.md`.
 - **Why:** the iris region has to be found and cleaned before any template can carry identity ([4] is fixed in S4 on top of this).
 - **Result:** 2639/2639 CASIA images segment ok. Iris radius 85–122 px (median 106), the expected range, where the prototype's circles had a median of about 45 px (the pupil). 30 random overlays reviewed by eye: all correct.
+
+## S4. Normalization + iris code
+- **Wrong:**
+  - [4] The features were 8 global statistics over the whole eye image: no unwrapping, no mask, no binary code. They carried almost no identity (EER 15.6%).
+  - [9] The Gabor kernel was hard-coded and never validated.
+  - [11] The prototype scripts did their work at import time, and there was no single entry point.
+- **Fix:** a real iris template (Daugman rubber sheet + log-Gabor phase code), plus one pipeline command. The prototype scripts are removed.
+- **How:**
+  - Normalization: for each angle, interpolate between the point on the pupil circle and the point on the iris circle, so non-concentric circles are handled. Sampling gives a 64×512 strip. The noise mask is unwrapped the same way, so a head tilt becomes a column shift.
+  - Encoding: masked samples are filled with the row mean, then each row is filtered with a 1-D log-Gabor in the frequency domain (the angle wraps around, so the FFT is exact). The signs of the real and imaginary parts give 2 bits per sample. The code is subsampled to 16×256×2 bits. Bits are invalid where the sample is masked or the response is near zero (fragile bits).
+  - CLAHE is applied to the image being unwrapped, not to the one being segmented. This differs from the backlog's arrow order (CLAHE → segment) on purpose: S3's 100% segmentation was validated on raw images.
+  - Matching: codes are packed into uint64 words per angular column, so a rotation is a roll and the Hamming distance is `np.bitwise_count`. 1M pairs × 17 shifts take about 2 minutes.
+  - Parameters (wavelength 24, sigma/f0 0.5, ±8 shifts) were chosen once, up front, and the first run was kept. They were not tuned on CASIA, so the result is not fitted to the test set.
+- **Where:** `iris/normalize.py`, `iris/encode.py`, `iris/pipeline.py`, `iris/match.py`, `iris/evaluate.py`, `tests/test_template.py`, `README.md`. Removed: `preprocessing/`, `segmentation/`, `feature_extraction/`, `main.py`.
+- **Why:** identity is in the local phase of the iris texture. Only a normalized, masked, binary code captures it in a form that can be compared bit by bit.
+- **Result:** the same harness and pairs as S2:
+
+  | Features | EER | FRR@FAR=1% | FRR@FAR=0.1% | d′ | Rank-1 |
+  |---|---|---|---|---|---|
+  | legacy 8-dim (S2) | 15.6% | 54.0% | 81.4% | 1.85 | 26.5% |
+  | iris code (S4) | **1.14%** | 1.19% | 1.69% | 4.65 | **97.4%** |
+
+  The genuine mean HD is 0.29 and the impostor mean HD is 0.48.
