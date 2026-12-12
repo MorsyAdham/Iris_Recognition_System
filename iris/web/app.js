@@ -542,13 +542,29 @@ $("#settings-form").addEventListener("submit", async (ev) => {
 });
 
 // ------------------------------------------------------------ analysis
-const MATCHER_TITLE = { iris: "Iris code", eye: "Eye region", face: "Face (SFace)" };
-const USER_COLORS = ["#0a84ff", "#30d158", "#bf5af2", "#ffd60a", "#64d2ff", "#ff9f0a", "#ff375f"];
+// One question per session: who is this, and do the three matchers agree?
+const MATCHERS = [   // display order: what each looks at, in plain words
+  { id: "face", title: "Face", what: "the whole face (SFace network)" },
+  { id: "eye", title: "Eye region", what: "lids, folds and brow around each eye" },
+  { id: "iris", title: "Iris code", what: "the iris texture, the CASIA method" },
+];
+const MATCHER_TITLE = Object.fromEntries(MATCHERS.map((m) => [m.id, m.title]));
+const USER_COLORS = ["#0a84ff", "#30d158", "#bf5af2", "#ffd60a", "#64d2ff", "#ff9f0a"];
 let sessionsData = [], selected = null, lastJobKey = "";
 
 function sessionLabel(s) {
   const m = s.stamp.match(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/);
   return m ? `${m[3]}/${m[2]} ${m[4]}:${m[5]}` : s.stamp;
+}
+
+// What the session list says in one line: the name most matchers gave, or why there is none.
+function sessionSummary(s) {
+  if (!s.analyzed) return { text: "Not analysed", cls: "" };
+  const names = Object.values(s.votes || {}).filter((v) => v && v !== "Not registered");
+  if (!names.length) return { text: "Not recognised", cls: "no" };
+  const top = names.sort((a, b) => names.filter((x) => x === b).length - names.filter((x) => x === a).length)[0];
+  const n = names.filter((x) => x === top).length;
+  return { text: `${top} · ${n} of ${Object.keys(s.votes).length}`, cls: "yes" };
 }
 
 async function loadSessions() {
@@ -563,10 +579,10 @@ async function loadSessions() {
   renderJob(data.job);
   setText($("#sess-count"), `${sessionsData.length}`);
   $("#sess-list").innerHTML = sessionsData.length ? sessionsData.map((s) => {
-    const votes = s.votes ? Object.entries(s.votes).map(([m, v]) => `<span class="vote-chip ${v && v !== "Not registered" ? "known" : ""}" title="${MATCHER_TITLE[m] || m}">${m}: ${escapeHtml(v || "–")}</span>`).join("") : `<span class="vote-chip">not analysed</span>`;
+    const sum = sessionSummary(s);
     return `<li><button type="button" class="sess${s.id === selected ? " on" : ""}" data-id="${s.id}">
-      <span class="sess-top"><b>${escapeHtml(s.label)}</b><small>${sessionLabel(s)} · ${s.frames} frames</small></span>
-      <span class="sess-votes">${votes}</span></button></li>`;
+      <span class="sess-top"><b>${escapeHtml(s.label)}</b><small>${sessionLabel(s)}</small></span>
+      <span class="sess-sum ${sum.cls}">${escapeHtml(sum.text)}</span></button></li>`;
   }).join("") : `<li class="log-empty">No sessions yet</li>`;
   if (!selected && sessionsData.length) selectSession(sessionsData[0].id);
 }
@@ -584,7 +600,8 @@ async function selectSession(id) {
   const rep = $("#report");
   rep.hidden = false;
   if (!s || !s.analyzed) {
-    rep.innerHTML = `<div class="rep-head"><div><h2>${escapeHtml(id)}</h2><p class="note">${s ? s.frames : 0} frames, not analysed yet.</p></div>
+    rep.innerHTML = `<div class="rep-head"><div><h2>${escapeHtml(id.split("/")[0])}</h2>
+      <p class="rep-finding">${s ? s.frames : 0} frames recorded, not analysed yet.</p></div>
       <div class="rep-actions"><button class="btn btn-primary" type="button" data-act="analyze">Analyse</button></div></div>`;
     return;
   }
@@ -599,93 +616,120 @@ function userColor(users, uid) {
   const ids = Object.keys(users);
   return USER_COLORS[Math.max(0, ids.indexOf(uid)) % USER_COLORS.length];
 }
+const median = (v) => { const s = v.slice().sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
 
-function stripPlot(users, m) {
-  // one row per enrolled user: every frame's distance as a tick, threshold line across
-  const rows = Object.entries(m.per_user);
-  if (!rows.length) return `<p class="note">No registered user has data for this matcher.</p>`;
-  const all = rows.flatMap(([, v]) => v).concat([m.threshold]);
-  let lo = Math.min(...all), hi = Math.max(...all);
-  const padv = (hi - lo) * 0.08 || 0.05;
-  lo = Math.max(0, lo - padv); hi = hi + padv;
-  const w = 560, rh = 26, pl = 110, pr = 12, h = rows.length * rh + 24;
-  const X = (d) => pl + ((d - lo) / (hi - lo)) * (w - pl - pr);
-  const p = [];
-  rows.forEach(([uid, v], i) => {
-    const y = 8 + i * rh + rh / 2;
-    const col = userColor(users, uid);
-    p.push(`<text x="${pl - 10}" y="${y + 4}" text-anchor="end">${escapeHtml(users[uid] || uid)}</text>`,
-      `<line class="grid" x1="${pl}" x2="${w - pr}" y1="${y}" y2="${y}"/>`);
-    for (const d of v) p.push(`<line x1="${X(d).toFixed(1)}" x2="${X(d).toFixed(1)}" y1="${y - 8}" y2="${y + 8}" stroke="${col}" stroke-opacity=".45"/>`);
-    if (v.length) {
-      const med = v.slice().sort((a, b) => a - b)[Math.floor(v.length / 2)];
-      p.push(`<circle cx="${X(med).toFixed(1)}" cy="${y}" r="4" fill="${col}" stroke="#000" stroke-width="1"/>`);
-    }
-  });
-  const tx = X(m.threshold);
-  p.push(`<line class="thr" x1="${tx}" x2="${tx}" y1="2" y2="${h - 18}"/>`,
-    `<text x="${tx}" y="${h - 4}" text-anchor="middle">threshold ${m.threshold.toFixed(2)}</text>`,
-    `<text x="${pl}" y="${h - 4}">${lo.toFixed(2)}</text><text x="${w - pr}" y="${h - 4}" text-anchor="end">${hi.toFixed(2)}</text>`);
-  return `<svg class="plot" viewBox="0 0 ${w} ${h}" role="img" aria-label="Distance of every frame to each registered user">${p.join("")}</svg>`;
+// One matcher's answer for the session, from the saved analysis.
+function verdict(a, id) {
+  const m = a.matchers[id];
+  if (!m) return null;
+  const users = Object.entries(m.per_user).filter(([, v]) => v.length)
+    .map(([uid, v]) => ({ uid, name: a.users[uid] || uid, med: median(v), n: v.length }))
+    .sort((x, y) => x.med - y.med);
+  const total = Object.values(m.share).reduce((s, c) => s + c, 0);
+  const key = m.vote.result && m.vote.result !== "unknown" ? m.vote.result : "unknown";
+  const agree = total ? (m.share[key] || 0) / total : 0;
+  let answer, cls;
+  if (!users.length) { answer = "Nothing to compare"; cls = "none"; }
+  else if (!m.vote.decided) { answer = "No decision"; cls = "none"; }
+  else if (key === "unknown") { answer = "Not registered"; cls = "no"; }
+  else { answer = a.users[key] || key; cls = "yes"; }
+  return { m, users, agree, answer, cls, known: cls === "yes" };
 }
 
-function timeline(users, m) {
+// Distance of the closest user against the threshold: a track with the limit marked.
+function limitBar(d, thr, scaleMax, color) {
+  const pct = (x) => `${Math.min(100, (x / scaleMax) * 100).toFixed(1)}%`;
+  return `<span class="lim" aria-hidden="true"><span class="lim-fill" style="width:${pct(d)};background:${color}"></span><span class="lim-thr" style="left:${pct(thr)}"></span></span>`;
+}
+
+function details(a, id, v) {
+  const m = v.m;
+  const scaleMax = Math.max(m.threshold * 2, ...v.users.map((u) => u.med)) * 1.05;
+  const rows = v.users.map((u) => `<tr>
+      <th scope="row"><i class="sw" style="background:${userColor(a.users, u.uid)}"></i>${escapeHtml(u.name)}</th>
+      <td class="num">${u.med.toFixed(3)}</td>
+      <td class="bar">${limitBar(u.med, m.threshold, scaleMax, userColor(a.users, u.uid))}</td>
+      <td>${u.med <= m.threshold ? "within the limit" : "too far"}</td></tr>`).join("");
   const n = m.timeline.length;
-  if (!n) return "";
-  const w = 560, h = 18, cw = w / n;
   const cells = m.timeline.map((f, i) => {
-    const fill = !f.usable || f.d === null ? "rgba(255,255,255,.06)" : f.user ? userColor(users, f.user) : "var(--negative)";
-    return `<rect x="${(i * cw).toFixed(2)}" y="0" width="${Math.max(1, cw - 0.5).toFixed(2)}" height="${h}" fill="${fill}"/>`;
+    const fill = !f.usable || f.d === null ? "rgba(255,255,255,.08)" : f.user ? userColor(a.users, f.user) : "var(--negative)";
+    return `<rect x="${i}" y="0" width="1" height="1" fill="${fill}"/>`;
   }).join("");
-  return `<svg class="timeline" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Decision for each frame, in time order">${cells}</svg>`;
+  const seen = [...new Set(m.timeline.filter((f) => f.usable && f.d !== null).map((f) => f.user || "unknown"))];
+  const legend = seen.map((k) => `<span><i class="sw" style="background:${k === "unknown" ? "var(--negative)" : userColor(a.users, k)}"></i>${k === "unknown" ? "Not registered" : escapeHtml(a.users[k] || k)}</span>`).join("")
+    + (m.timeline.some((f) => !f.usable || f.d === null) ? `<span><i class="sw" style="background:rgba(255,255,255,.16)"></i>Frame not usable</span>` : "");
+  return `<div class="det">
+    <div><h4>Median distance to each registered person</h4>
+      <table class="det-table"><tbody>${rows}</tbody></table>
+      <p class="note">The mark on each bar is the limit (${m.threshold.toFixed(2)}). Shorter is more alike.</p></div>
+    <div><h4>Answer for each frame, start to end</h4>
+      <svg class="tl" viewBox="0 0 ${n} 1" preserveAspectRatio="none" role="img" aria-label="Answer for each of ${n} frames">${cells}</svg>
+      <p class="legend">${legend}</p></div>
+  </div>`;
 }
 
-function shareBar(users, m) {
-  const total = Object.values(m.share).reduce((a, b) => a + b, 0) || 1;
-  const segs = Object.entries(m.share).sort((a, b) => b[1] - a[1]).map(([k, c]) => {
-    const col = k === "unknown" ? "var(--negative)" : userColor(users, k);
-    const name = k === "unknown" ? "Not registered" : (users[k] || k);
-    return { col, name, pct: (100 * c) / total };
-  });
-  return `<div class="share">${segs.map((s) => `<span style="width:${s.pct}%;background:${s.col}"></span>`).join("")}</div>
-    <p class="legend">${segs.map((s) => `<span><i style="background:${s.col}"></i>${escapeHtml(s.name)} ${s.pct.toFixed(0)}%</span>`).join("")}</p>`;
+function finding(vs) {
+  const shown = vs.filter((x) => x.v);
+  const list = (ts) => (ts.length > 1 ? `${ts.slice(0, -1).join(", ")} and ${ts[ts.length - 1].toLowerCase()}` : ts[0]);
+  const groups = {};
+  for (const x of shown) (groups[x.v.answer] = groups[x.v.answer] || []).push(x.title);
+  const known = Object.entries(groups).filter(([ans]) => shown.find((x) => x.v.answer === ans).v.known)
+    .sort((p, q) => q[1].length - p[1].length);
+  if (!known.length) return "No matcher recognised this person.";
+  if (known[0][1].length === shown.length) return `All ${shown.length} matchers say this is ${known[0][0]}.`;
+  const say = (ans, ts, verb) => `${list(ts)} ${ts.length > 1 ? "say" : "says"} ${verb(ans)}`;
+  return Object.entries(groups).sort((p, q) => (q[0] === known[0][0]) - (p[0] === known[0][0]))
+    .map(([ans, ts]) => {
+      const v = shown.find((x) => x.v.answer === ans).v;
+      return say(ans, ts, (x) => (v.known ? `this is ${x}` : x.toLowerCase()));
+    }).join(". ") + ".";
 }
 
 function renderReport(id, a) {
   const [label, stamp] = id.split("/");
-  const img = (name) => (name ? `<img src="/api/sessions/${label}/${stamp}/img/${name}" alt="" loading="lazy">` : `<div class="img-none">–</div>`);
-  const cards = Object.entries(a.matchers).map(([name, m]) => {
-    const vote = m.vote.name ? escapeHtml(m.vote.name) : "No decision";
-    const cls = m.vote.result && m.vote.result !== "unknown" ? "known" : "";
-    return `<article class="mcard">
-      <header><h3>${MATCHER_TITLE[name] || name}</h3><span class="vote ${cls}">${vote}</span></header>
-      <p class="note">${m.usable} of ${a.frames} frames usable · threshold ${m.threshold.toFixed(2)} · ${m.vote.decided} voted decisions (3 frames agreeing)</p>
-      <h4>Distance to each registered user</h4>${stripPlot(a.users, m)}
-      <h4>Decision per frame</h4>${timeline(a.users, m)}
-      <h4>Share of frames</h4>${shareBar(a.users, m)}
-    </article>`;
+  const img = (name, alt) => (name ? `<img src="/api/sessions/${label}/${stamp}/img/${name}" alt="${alt}">` : `<span class="img-none">no image</span>`);
+  const vs = MATCHERS.filter((x) => a.matchers[x.id]).map((x) => ({ ...x, v: verdict(a, x.id) }));
+  const rows = vs.map(({ id: mid, title, what, v }) => {
+    const best = v.users[0];
+    const closest = best
+      ? `<span class="close-d">${best.med.toFixed(3)}</span><span class="close-of">${escapeHtml(best.name)}, limit ${v.m.threshold.toFixed(2)}</span>
+         ${limitBar(best.med, v.m.threshold, Math.max(v.m.threshold * 2, best.med) * 1.05, best.med <= v.m.threshold ? "var(--positive)" : "var(--negative)")}`
+      : `<span class="close-of">${mid === "iris" ? "no one has iris shots" : "no one has face shots yet"}</span>`;
+    return `<details class="vrow">
+      <summary>
+        <span class="v-m"><b>${title}</b><small>${what}</small></span>
+        <span class="v-a ${v.cls}">${escapeHtml(v.answer)}</span>
+        <span class="v-p">${v.users.length && v.m.vote.decided ? `<b>${Math.round(v.agree * 100)}%</b><small>of ${v.m.usable} usable frames</small>` : `<small>${v.m.usable} of ${a.frames} frames usable</small>`}</span>
+        <span class="v-c">${closest}</span>
+        <span class="v-more" aria-hidden="true">Details</span>
+      </summary>
+      ${v.users.length ? details(a, mid, v) : `<p class="note det">Register someone (Live screen, or "Enroll" above) to compare this session with.</p>`}
+    </details>`;
   }).join("");
-  const samples = (a.samples || []).map((s) => `<div class="sample">
-      <p class="note">frame ${s.frame} · ${s.t.toFixed(1)} s</p>
-      <div class="sample-row">${["R", "L"].filter((e) => s.eyes[e]).map((e) => {
-        const x = s.eyes[e];
-        return `<div class="eye-set"><figure>${img(x.crop)}<figcaption>${EYE_NAME[e]} eye</figcaption></figure>
-          <figure>${img(x.overlay)}<figcaption>${x.iris_ok ? "iris segmented" : "iris rejected"}</figcaption></figure>
-          <figure>${img(x.region)}<figcaption>eye region, opening masked</figcaption></figure>
-          <figure class="strip">${img(x.strip)}<figcaption>unwrapped iris</figcaption></figure></div>`;
-      }).join("")}${s.face ? `<div class="eye-set"><figure>${img(s.face)}<figcaption>face, aligned</figcaption></figure></div>` : ""}</div></div>`).join("");
+
+  const s = (a.samples || [])[Math.floor(((a.samples || []).length - 1) / 2)];
+  const eye = (e) => s && s.eyes[e];
+  const sample = s ? `<div class="seen">
+      ${s.face ? `<figure>${img(s.face, "Face as the face matcher sees it")}<figcaption>Face</figcaption></figure>` : ""}
+      ${["R", "L"].filter(eye).map((e) => `<figure>${img(eye(e).region, `${EYE_NAME[e]} eye region`)}<figcaption>${EYE_NAME[e]} eye region</figcaption></figure>`).join("")}
+      ${["R", "L"].filter(eye).map((e) => `<figure>${img(eye(e).overlay, `${EYE_NAME[e]} iris segmentation`)}<figcaption>${EYE_NAME[e]} iris · ${eye(e).iris_ok ? "found" : "rejected"}</figcaption></figure>`).join("")}
+    </div>` : "";
+
   $("#report").innerHTML = `<div class="rep-head">
-      <div><h2>${escapeHtml(a.session)}</h2>
-      <p class="note">${a.frames} frames over ${a.seconds} s · compared with ${Object.keys(a.users).length} registered users ${a.calibrated ? "" : `· <span class="pill warn" title="thresholds are fitted once sessions of two different people exist">uncalibrated</span>`}</p></div>
+      <div><h2>${escapeHtml(label)} <small>${sessionLabel({ stamp })} · ${a.frames} frames · ${a.seconds} s</small></h2>
+        <p class="rep-finding">${escapeHtml(finding(vs))}</p>
+        ${a.calibrated ? "" : `<p class="note">The limits are first guesses: they are set once a second person has been recorded.</p>`}</div>
       <div class="rep-actions">
+        <form class="enroll-form" id="enroll-form"><input id="enroll-name" type="text" maxlength="60" required aria-label="Name to register this session under">
+          <button class="btn btn-primary" type="submit">Register as this name</button></form>
         <button class="btn" type="button" data-act="analyze">Analyse again</button>
-        <form class="enroll-form" id="enroll-form"><input id="enroll-name" type="text" maxlength="60" placeholder="Name" required aria-label="Name for enrolling this session">
-        <button class="btn btn-primary" type="submit">Enroll from this session</button></form>
       </div></div>
     <p class="error" id="rep-error" role="alert" hidden></p>
-    <div class="mcards">${cards}</div>
-    <h3 class="rep-sub">Sample frames and their processing</h3>
-    <div class="samples">${samples}</div>`;
+    <div class="verdicts" aria-label="Answer of each matcher">
+      <div class="vhead"><span>Matcher</span><span>Says</span><span>Frames agreeing</span><span>Closest person: distance</span><span></span></div>
+      ${rows}
+    </div>
+    ${sample ? `<h3 class="rep-sub">What the matchers saw, one frame at ${s.t.toFixed(0)} s</h3>${sample}` : ""}`;
   $("#enroll-name").value = label;
 }
 
@@ -707,7 +751,7 @@ $("#report").addEventListener("submit", async (ev) => {
   err.hidden = true;
   try {
     const u = await api(`/api/sessions/${selected}/enroll`, { method: "POST", body: JSON.stringify({ name: $("#enroll-name").value.trim() }) });
-    setText($("#an-status"), `Enrolled ${u.name}: ${u.raw} face shots, iris ${Object.keys(u.eyes).join("+") || "none"}. Analyse a session again to compare with them.`);
+    setText($("#an-status"), `Registered ${u.name} from this session. Analyse a session again to compare with them.`);
   } catch (e) {
     err.textContent = e.message;
     err.hidden = false;
