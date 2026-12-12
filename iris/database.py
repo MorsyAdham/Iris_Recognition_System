@@ -35,11 +35,12 @@ EYES = ("L", "R")
 MIN_CAPTURES = 3            # good captures needed per enrolled eye
 MIN_VALID_FRACTION = 0.25   # a capture is good when at least this fraction of its bits is valid
 MAX_SHIFT = 8               # code columns tried either way (same as iris.evaluate)
-# Accept when the fused distance is <= this. On the enrolled half of the CASIA
-# simulation (probe's own user removed) the 0.1% / 1% open-set false-accept
-# points sit at 0.413 / 0.422, and the impostor tail is steep (35% at 0.44), so
-# the value is rounded down for margin. It was not tuned on the unenrolled half
-# the false-accept rate is reported on. Webcam captures get their own value in S8.
+# Accept when the fused distance is <= this. Set before the first simulation
+# run. On the enrolled half of the CASIA simulation (probe's own user removed)
+# the 0.1% / 1% open-set false-accept points sit at 0.413 / 0.422: ten times the
+# false accepts over 0.009 of distance, so 0.40 keeps a margin just below the
+# 0.1% point. Not tuned on the unenrolled half the false-accept rate is
+# reported on. Webcam captures get their own value in S8.
 DEFAULT_THRESHOLD = 0.40
 
 

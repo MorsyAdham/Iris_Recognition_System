@@ -77,6 +77,8 @@ The simulation enrolls half of the CASIA subjects (first 3 images per eye; 112 u
 | one eye (823 known / 1239 unknown) | 99.8% | 99.3% | 0.7% | 0.0% | 0.0% |
 | both eyes fused (326 / 428) | 100% | 100% | 0.0% | 0.0% | 0.0% |
 
+With seeds 1 and 2 the one-eye false accept rate is 0.08% and 0.15%, so it is low but not exactly zero.
+
 ## Layout
 
 - `iris/`: the package, containing shared config, Unicode-safe image I/O, the dataset index, segmentation (`segment.py`), rubber-sheet normalization (`normalize.py`), iris-code encoding (`encode.py`), the template pipeline (`pipeline.py`), template matching (`match.py`), the evaluation harness (`evaluate.py`) and the enrollment database with 1:N identification (`database.py`).
