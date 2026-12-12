@@ -365,6 +365,79 @@ class Voter:
         self.history.clear()
 
 
+# ----------------------------------------------------------------------------- live loop
+
+FACE_LOST_S = 2.0   # the vote is cleared when no face was seen for this long
+HINT_ORDER = ("too_far", "eye_closed", "blurry", "moving")
+
+
+def guidance(caps: dict[str, EyeCapture]) -> str | None:
+    """The one thing the person should change, or None when an eye passed the gate."""
+    if not caps:
+        return "no_face"
+    if any(not c.failed for c in caps.values()):
+        return None
+    if min(c.scores["iris_px"] for c in caps.values()) < MIN_IRIS_PX:
+        return "too_far"
+    failed = {r for c in caps.values() for r in c.failed}
+    return next((r for r in HINT_ORDER if r in failed), "hold_still")
+
+
+@dataclass
+class Step:
+    """What one camera frame produced."""
+    landmarks: np.ndarray | None
+    caps: dict[str, EyeCapture]
+    good: dict[str, EyeCapture]
+    ident: object = None          # database Identification for this frame (good frames only)
+    decision: Decision | None = None
+    hint: str | None = None
+    face_lost: bool = False       # True once no face was seen for FACE_LOST_S
+
+
+class LivePipeline:
+    """Frame -> landmarks -> gated eye captures -> identification -> K-frame vote.
+
+    Shared by `run()` (CLI) and the web app. Not thread-safe: keep one per thread.
+    """
+
+    def __init__(self, db=None, votes: int = 3, gray_mode: str = GRAY_MODE, tracker=None):
+        self.db = db
+        self.voter = Voter(votes)
+        self.gray_mode = gray_mode
+        self.tracker = tracker or FaceTracker()
+        self.previous: dict[str, EyeGeometry] | None = None
+        self.last_face = 0.0
+
+    def step(self, frame: np.ndarray, now: float | None = None, identify: bool = True) -> Step:
+        now = time.monotonic() if now is None else now
+        landmarks = self.tracker.detect(frame)
+        if landmarks is None:
+            self.previous = None
+            lost = now - self.last_face > FACE_LOST_S
+            if lost:
+                self.voter.reset()
+            return Step(None, {}, {}, hint="no_face", face_lost=lost)
+        self.last_face = now
+        caps = process_frame(frame, landmarks, self.previous, self.gray_mode)
+        self.previous = {e: c.geometry for e, c in caps.items()}
+        good = {e: c for e, c in caps.items() if c.good}
+        out = Step(landmarks, caps, good, hint=guidance(caps))
+        if identify:
+            self.vote(out)
+        return out
+
+    def vote(self, step: Step) -> Step:
+        """Identify the good eyes of a step and add the result to the vote (no-op without good eyes)."""
+        if step.good and self.db is not None:
+            step.ident = self.db.identify({e: c.template for e, c in step.good.items()})
+            step.decision = self.voter.add(step.ident)
+        return step
+
+    def close(self) -> None:
+        self.tracker.close()
+
+
 # ----------------------------------------------------------------------------- debug / benchmark
 
 def _panel(cap: EyeCapture | None, size: int = 220) -> np.ndarray:
@@ -404,12 +477,11 @@ def run(index: int | None = None, debug: bool = False, seconds: float = 0, save:
     if idx is None:
         raise SystemExit("no working camera found (set --camera or IRIS_CAMERA)")
     db = Database()
-    voter = Voter(votes)
-    tracker = FaceTracker()
+    live = LivePipeline(db, votes, gray_mode)
     stats = {"camera": idx, "frames": 0, "faces": 0, "good_frames": 0, "good_eyes": 0, "fail": {}}
     good_times: deque = deque()
     score_log: dict[str, list[float]] = {}
-    previous, last_n, last_face = None, -1, 0.0
+    last_n = -1
     decision_text = ""
     save_dir = CAPTURES_DIR / time.strftime("%Y%m%d-%H%M%S")
     print(f"camera {idx}; {len(db.users)} enrolled users; press q to quit" if debug else f"camera {idx}")
@@ -425,34 +497,25 @@ def run(index: int | None = None, debug: bool = False, seconds: float = 0, save:
                 continue
             last_n = n
             stats["frames"] += 1
-            landmarks = tracker.detect(frame)
-            caps = {}
-            if landmarks is None:
-                previous = None
-                if now - last_face > 2.0:
-                    voter.reset()
-                    decision_text = ""
-            else:
+            st = live.step(frame, now)
+            landmarks, caps, good = st.landmarks, st.caps, st.good
+            if st.face_lost:
+                decision_text = ""
+            if landmarks is not None:
                 stats["faces"] += 1
-                last_face = now
-                caps = process_frame(frame, landmarks, previous, gray_mode)
-                previous = {e: c.geometry for e, c in caps.items()}
                 for c in caps.values():
                     for key in ("iris_px", "sharpness", "openness", "motion"):
                         if c.scores[key] is not None:
                             score_log.setdefault(key, []).append(c.scores[key])
-                good = {e: c for e, c in caps.items() if c.good}
-                for c in caps.values():
                     for reason in c.failed:
                         stats["fail"][reason] = stats["fail"].get(reason, 0) + 1
                 if good:
                     stats["good_frames"] += 1
                     stats["good_eyes"] += len(good)
                     good_times.append(now)
-                    decision = voter.add(db.identify({e: c.template for e, c in good.items()}))
-                    if decision is not None:
-                        decision_text = (f"{decision.user.name}  d={decision.distance:.3f}"
-                                         if decision.user else "Not registered")
+                    if st.decision is not None:
+                        decision_text = (f"{st.decision.user.name}  d={st.decision.distance:.3f}"
+                                         if st.decision.user else "Not registered")
                     if save:
                         save_dir.mkdir(parents=True, exist_ok=True)
                         for e, c in good.items():
@@ -471,11 +534,7 @@ def run(index: int | None = None, debug: bool = False, seconds: float = 0, save:
                                    (0, 220, 0) if c.good else (0, 0, 255), 2, cv2.LINE_AA)
                 scale = 720 / view.shape[0]
                 view = cv2.resize(view, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-                hint = ""
-                if caps and min(c.scores["iris_px"] for c in caps.values()) < MIN_IRIS_PX:
-                    hint = "move closer"
-                elif landmarks is None:
-                    hint = "no face"
+                hint = {"too_far": "move closer", "no_face": "no face"}.get(st.hint, "")
                 cv2.putText(view, f"good captures/s: {len(good_times)}   {hint}", (10, 30),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 255), 2, cv2.LINE_AA)
                 if decision_text:
@@ -487,7 +546,7 @@ def run(index: int | None = None, debug: bool = False, seconds: float = 0, save:
                 cv2.imshow("iris camera (q to quit)", np.hstack([view, pad]))
                 if cv2.waitKey(1) & 0xFF in (ord("q"), 27):
                     break
-    tracker.close()
+    live.close()
     if debug:
         cv2.destroyAllWindows()
     elapsed = time.monotonic() - t0

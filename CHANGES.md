@@ -145,3 +145,17 @@ Each entry uses the same fields:
 - **Where:** `iris/camera.py`, `iris/segment.py`, `iris/pipeline.py`, `iris/config.py`, `requirements.txt`, `.gitignore`, `tests/test_camera.py`, `README.md`.
 - **Why:** a 1080p webcam shows the iris at about 15–28 px radius in visible light, far from CASIA's near-infrared 100 px. Landmarks locate the eye and iris reliably, so they seed the classical segmentation instead of replacing it, and the gate plus vote throw away the many bad frames instead of trusting any single one.
 - **Result:** 2.4 good frames/s at 25–40 cm while the CPU was also rebuilding CASIA (5.7/s without that load); 11 of 12 random overlays correct by eye. CASIA results are unchanged (EER 1.14%, rank-1 97.4%), because unseeded segmentation follows the same code path.
+
+
+## S7 (in progress). Local web app
+- **Wrong:** the project had no user interface: the live pipeline only had an OpenCV debug window, with no way to register people, list or delete them, or change settings.
+- **Fix:** `python -m iris.app` (or `run.bat` / `run.sh`), a FastAPI server with a browser front end on 127.0.0.1.
+- **How:**
+  - One worker thread owns the camera, the face tracker and the K-frame vote (`iris.camera.LivePipeline`, now shared with the CLI). The page polls `/api/state` four times a second and streams `/video.mjpg`.
+  - Screens: Live (video, guidance, quality-gate meters, match-distance chart, decision log, eye crops with segmentation and strip, result card), Register (automatic shots, at least 0.4 s apart, up to 5 per eye), Users, Settings (camera, threshold).
+  - The layout is a fixed grid, so nothing resizes when captures arrive. The look is dark glass, Apple-style.
+  - The camera is released 10 s after the last page closes. A second launch only reopens the browser.
+  - `iris.record` saves face crops and landmarks for offline experiments.
+- **Where:** `iris/app.py`, `iris/web/`, `iris/camera.py`, `iris/record.py`, `iris/periocular.py` (started), `run.bat`, `run.sh`, `requirements.txt`, `tests/test_app.py`, `README.md`.
+- **Result:** the app works end to end, and registration and the users list work. The live check found that the user is never recognised: the iris code is at chance level on this webcam (see S7a). S7 stays open until S7a gives the app a working matcher.
+

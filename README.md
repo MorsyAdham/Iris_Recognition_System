@@ -97,8 +97,25 @@ With seeds 1 and 2 the one-eye false accept rate is 0.08% and 0.15%, so it is lo
 
 L and R are the subject's own eyes, assuming the camera delivers unmirrored frames (as OpenCV does). At 25–40 cm a 1080p webcam shows an iris radius of about 18–25 px, so the webcam threshold still needs calibrating on webcam data (S8).
 
+## The app
+
+Double-click `run.bat` (Windows), or run `./run.sh` (macOS/Linux). Either one starts the app and opens http://127.0.0.1:8000 in the browser; launching it again while it runs only reopens the page. Close the console window (or press Ctrl+C) to stop it. The same from a terminal:
+
+```
+.venv\Scripts\python -m iris.app
+```
+
+Options: `--camera N`, `--port P`, `--no-browser`. The app runs without the CASIA dataset; it needs a webcam and, on the first run only, the network to fetch the face model.
+
+- **Live**: the mirrored video with the iris circles and a distance guide ("Move closer", with the iris radius against the 12 px minimum). The side panel shows the latest good capture, each eye's crop, segmentation overlay and unwrapped strip, then the result: a name with its Hamming distance and confidence, or **Not registered**. Confidence maps the distance linearly from 0.50 (two unrelated irises, half the bits differ) = 0% to 0.25 = 100%.
+- **Register**: an unknown person is offered "Register this person?". "Not now" silences the prompt for 30 s, and the prompt returns for the next person once the face has left. Registration takes shots automatically, at least 0.4 s apart, up to 5 per eye. The name field opens once one eye has 3 good shots; an eye with fewer than 3 is left out of the saved record.
+- **Users**: the registered people with their face thumbnail and shots per eye. Delete asks for confirmation in the row.
+- **Settings**: the camera index (auto-detect by default) and the match threshold, saved in `db/settings.json`.
+
+One worker thread owns the camera, the face tracker and the vote. The web page polls `/api/state` four times a second and streams `/video.mjpg`. The server listens on 127.0.0.1 only, and enrolled templates stay in `db/` (gitignored).
+
 ## Layout
 
-- `iris/`: the package, containing shared config, Unicode-safe image I/O, the dataset index, segmentation (`segment.py`), rubber-sheet normalization (`normalize.py`), iris-code encoding (`encode.py`), the template pipeline (`pipeline.py`), template matching (`match.py`), the evaluation harness (`evaluate.py`), the enrollment database with 1:N identification (`database.py`) and the live camera pipeline (`camera.py`).
+- `iris/`: the package, containing shared config, Unicode-safe image I/O, the dataset index, segmentation (`segment.py`), rubber-sheet normalization (`normalize.py`), iris-code encoding (`encode.py`), the template pipeline (`pipeline.py`), template matching (`match.py`), the evaluation harness (`evaluate.py`), the enrollment database with 1:N identification (`database.py`) the live camera pipeline (`camera.py`) and the local web app (`app.py` with its page in `iris/web/`).
 - The original prototype scripts were removed in S4. `git checkout prototype` shows them.
 - `tests/`: the pytest suite.

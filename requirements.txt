@@ -13,3 +13,24 @@ sounddevice==0.5.6
 cffi==2.1.1
 pycparser==3.12
 certifi==2026.11.20
+# local web app (python -m iris.app)
+fastapi==0.168.0
+uvicorn==0.56.0
+# fastapi / uvicorn dependencies
+starlette==1.10.0
+pydantic==2.14.4
+pydantic_core==2.50.5
+annotated-doc==0.0.7
+annotated-types==0.8.0
+typing-inspection==0.4.5
+typing_extensions==4.16.0
+opentelemetry-api==1.46.1
+anyio==4.16.0
+idna==3.22
+h11==0.16.0
+click==8.5.1
+colorama==0.4.6; sys_platform == "win32"
+# test client for tests/test_app.py
+httpx2==2.18.1
+httpcore2==2.18.1
+truststore==0.10.5

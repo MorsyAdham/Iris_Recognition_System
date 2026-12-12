@@ -3,3 +3,5 @@
 *.npz binary
 *.jpg binary
 *.png binary
+*.bat text eol=crlf
+*.sh text eol=lf

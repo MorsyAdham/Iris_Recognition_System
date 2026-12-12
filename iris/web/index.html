@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Iris recognition</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='none' stroke='%234a8ad6' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%234a8ad6'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div class="ambient" aria-hidden="true"><img id="ambient" alt=""></div>
+<nav class="rail" aria-label="Main">
+  <a class="rail-mark" href="#live" aria-label="Iris recognition">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.4"/></svg>
+  </a>
+  <a class="rail-link" href="#live" data-view="live" title="Live" aria-label="Live">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>
+    <span>Live</span>
+  </a>
+  <a class="rail-link" href="#users" data-view="users" title="Users" aria-label="Users">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M15.5 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c1.9.7 3.1 2.4 3.5 5.2"/></svg>
+    <span>Users</span>
+  </a>
+  <a class="rail-link rail-bottom" href="#settings" data-view="settings" title="Settings" aria-label="Settings">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+    <span>Settings</span>
+  </a>
+</nav>
+
+<main>
+  <!-- ============================================================ live -->
+  <section class="view view-live" id="view-live" aria-labelledby="live-title">
+    <header class="title-row">
+      <h1 id="live-title">Live identification</h1>
+      <p class="status-line" id="status-line">Starting the camera</p>
+    </header>
+
+    <div class="live">
+      <!-- video -->
+      <div class="stage" id="stage">
+        <img id="video" alt="Live camera, mirrored, with the iris circles drawn" hidden>
+        <div class="stage-empty" id="stage-empty">
+          <p class="stage-empty-title" id="stage-empty-title">Starting the camera</p>
+          <p id="stage-empty-text">Looking for a working webcam. This takes a few seconds the first time.</p>
+        </div>
+        <div class="guide" id="guide">
+          <span class="guide-dot" id="guide-dot" aria-hidden="true"></span>
+          <p class="guide-text"><b id="guide-title">Waiting for the camera</b><span id="guide-sub"></span></p>
+          <div class="distance" aria-hidden="true">
+            <span class="distance-label">Distance</span>
+            <div class="distance-track"><div class="distance-fill" id="distance-fill"></div><div class="distance-min" id="distance-min"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- answer -->
+      <div class="panel result" id="result" aria-live="polite">
+        <div class="state" id="result-idle">
+          <p class="result-label">Result</p>
+          <p class="result-name muted-name" id="idle-title">Waiting for a face</p>
+          <p class="result-sub" id="idle-sub">A decision needs 3 good frames that agree.</p>
+        </div>
+
+        <div class="state" id="result-known" hidden>
+          <p class="result-label">Identified</p>
+          <div class="who">
+            <img class="who-photo" id="known-photo" alt="" hidden>
+            <div class="who-photo who-initial" id="known-initial" aria-hidden="true"></div>
+            <div class="who-text">
+              <p class="result-name" id="known-name"></p>
+              <p class="result-sub" id="known-detail"></p>
+            </div>
+            <svg class="ring" viewBox="0 0 64 64" aria-hidden="true"><circle class="ring-bg" cx="32" cy="32" r="27"/><circle class="ring-fg" id="ring-fg" cx="32" cy="32" r="27"/></svg>
+            <span class="ring-value" id="conf-value"></span>
+          </div>
+        </div>
+
+        <div class="state" id="result-unknown" hidden>
+          <p class="result-label">Result</p>
+          <p class="result-name">Not registered</p>
+          <p class="result-sub" id="unknown-detail"></p>
+          <div class="prompt" id="prompt">
+            <p class="prompt-q">Register this person?</p>
+            <div class="actions">
+              <button class="btn btn-primary" id="btn-register" type="button">Register</button>
+              <button class="btn" id="btn-dismiss" type="button">Not now</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="state" id="result-register" hidden>
+          <div class="reg-head">
+            <p class="result-name reg-title" id="reg-title">Look at the camera</p>
+            <p class="result-sub" id="reg-hint">Shots are taken automatically.</p>
+          </div>
+          <div class="shots">
+            <span class="shots-eye">Left</span><div class="slots" id="slots-L"></div>
+            <span class="shots-eye">Right</span><div class="slots" id="slots-R"></div>
+          </div>
+          <form class="reg-form" id="reg-form" autocomplete="off">
+            <label class="sr" for="reg-name">Name</label>
+            <input id="reg-name" name="name" type="text" maxlength="60" required disabled placeholder="Name" aria-describedby="reg-name-note">
+            <button class="btn btn-primary" id="btn-save" type="submit" disabled>Save</button>
+            <button class="btn" id="btn-cancel" type="button">Cancel</button>
+          </form>
+          <p class="note one-line" id="reg-name-note" aria-live="polite">The name field opens once one eye has 3 shots.</p>
+          <p class="error one-line" id="reg-error" role="alert"></p>
+        </div>
+      </div>
+
+      <!-- eyes -->
+      <div class="panel eyes">
+        <div class="eye-row" data-eye="L">
+          <figure class="tile"><img data-kind="crop" alt="Left eye crop" hidden><figcaption>Left eye</figcaption></figure>
+          <figure class="tile"><img data-kind="overlay" alt="Left eye segmentation: iris green, pupil red, eyelids blue" hidden><figcaption>Segmentation</figcaption></figure>
+          <div class="eye-meta">
+            <div class="eye-head"><h2>Left eye</h2><span class="pill" data-role="pill">No face</span></div>
+            <div class="strip-box"><img class="strip" data-kind="strip" alt="Left iris unwrapped to a strip" hidden><span>Unwrapped iris</span></div>
+            <p class="eye-time" data-role="time">No capture has passed yet</p>
+          </div>
+        </div>
+        <div class="eye-row" data-eye="R">
+          <figure class="tile"><img data-kind="crop" alt="Right eye crop" hidden><figcaption>Right eye</figcaption></figure>
+          <figure class="tile"><img data-kind="overlay" alt="Right eye segmentation: iris green, pupil red, eyelids blue" hidden><figcaption>Segmentation</figcaption></figure>
+          <div class="eye-meta">
+            <div class="eye-head"><h2>Right eye</h2><span class="pill" data-role="pill">No face</span></div>
+            <div class="strip-box"><img class="strip" data-kind="strip" alt="Right iris unwrapped to a strip" hidden><span>Unwrapped iris</span></div>
+            <p class="eye-time" data-role="time">No capture has passed yet</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- snapshot -->
+      <div class="panel snap-panel">
+        <div class="panel-head"><h2>Latest good capture</h2><p class="muted" id="snap-time">none yet</p></div>
+        <div class="snap"><img id="snapshot" alt="Latest frame in which an eye passed the gate" hidden><p class="snap-empty" id="snap-empty">No eye has passed the gate yet</p></div>
+      </div>
+
+      <!-- gate -->
+      <div class="panel gate">
+        <div class="panel-head"><h2>Quality gate</h2><p class="muted" id="gate-rate">0 good frames/s</p></div>
+        <div class="meters" id="meters">
+          <span></span><span class="meters-eye">Left</span><span class="meters-eye">Right</span>
+        </div>
+      </div>
+
+      <!-- distance -->
+      <div class="panel dist">
+        <div class="panel-head dist-head">
+          <h2>Match distance</h2>
+          <p class="readout"><span class="readout-value" id="readout-value">–</span><span class="readout-note" id="readout-note">no comparisons yet</span></p>
+        </div>
+        <div class="dist-body">
+          <div class="chart" id="chart" role="img" aria-label="Distance to the closest registered person for each good frame over the last 60 seconds, against the threshold"></div>
+          <div class="log">
+            <h3>Decisions</h3>
+            <ol class="log-list" id="log"><li class="log-empty">None yet</li></ol>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ users -->
+  <section class="view" id="view-users" aria-labelledby="users-title" hidden>
+    <header class="title-row">
+      <h1 id="users-title">Users</h1>
+      <p class="status-line" id="users-count">Loading</p>
+    </header>
+    <div class="panel users-panel">
+      <table class="users-table" id="users-table" hidden>
+        <thead><tr>
+          <th scope="col" class="col-thumb"><span class="sr">Photo</span></th>
+          <th scope="col">Name</th>
+          <th scope="col" class="num">Left eye</th>
+          <th scope="col" class="num">Right eye</th>
+          <th scope="col">Registered</th>
+          <th scope="col">Id</th>
+          <th scope="col" class="col-act"><span class="sr">Actions</span></th>
+        </tr></thead>
+        <tbody id="users-body"></tbody>
+      </table>
+      <div class="empty" id="users-empty" hidden>
+        <h2>No one is registered yet</h2>
+        <p>Sit in front of the camera on the Live screen. When it reports Not registered, choose Register.</p>
+        <a class="btn btn-primary" href="#live">Go to Live</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ settings -->
+  <section class="view" id="view-settings" aria-labelledby="settings-title" hidden>
+    <header class="title-row">
+      <h1 id="settings-title">Settings</h1>
+      <p class="status-line">Saved in db/settings.json on this computer</p>
+    </header>
+    <form class="settings" id="settings-form">
+      <div class="set-row">
+        <div class="set-label">
+          <h2>Camera</h2>
+          <p>Auto picks the working camera with the largest picture and skips blank virtual cameras. Changing it restarts the video.</p>
+          <p class="set-current" id="cam-current">In use: none</p>
+        </div>
+        <div class="set-panel">
+          <label for="set-camera">Camera index</label>
+          <select id="set-camera">
+            <option value="">Auto-detect</option>
+            <option value="0">Camera 0</option><option value="1">Camera 1</option><option value="2">Camera 2</option>
+            <option value="3">Camera 3</option><option value="4">Camera 4</option>
+          </select>
+        </div>
+      </div>
+      <div class="set-row">
+        <div class="set-label">
+          <h2>Match threshold</h2>
+          <p>A person is identified when the Hamming distance between the live iris code and their best enrolled code is at or below this value. Lower is stricter: fewer false accepts, more people reported as not registered.</p>
+          <p class="set-current" id="thr-note">Default 0.40, chosen on the CASIA dataset; not yet calibrated for webcam captures.</p>
+        </div>
+        <div class="set-panel">
+          <label for="set-threshold">Threshold</label>
+          <input id="set-threshold" type="number" min="0.2" max="0.5" step="0.01" required aria-describedby="thr-range">
+          <p class="note" id="thr-range">Between 0.20 and 0.50. Two unrelated irises give about 0.48.</p>
+        </div>
+      </div>
+      <div class="set-save">
+        <p class="error" id="set-error" role="alert" hidden></p>
+        <p class="ok" id="set-ok" role="status" hidden>Saved</p>
+        <button class="btn btn-primary" type="submit">Save settings</button>
+      </div>
+    </form>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>
