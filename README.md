@@ -109,13 +109,35 @@ Options: `--camera N`, `--port P`, `--no-browser`. The app runs without the CASI
 
 - **Live**: the mirrored video with the iris circles and a distance guide ("Move closer", with the iris radius against the 12 px minimum). The side panel shows the latest good capture, each eye's crop, segmentation overlay and unwrapped strip, then the result: a name with its Hamming distance and confidence, or **Not registered**. Confidence maps the distance linearly from 0.50 (two unrelated irises, half the bits differ) = 0% to 0.25 = 100%.
 - **Register**: an unknown person is offered "Register this person?". "Not now" silences the prompt for 30 s, and the prompt returns for the next person once the face has left. Registration takes shots automatically, at least 0.4 s apart, up to 5 per eye. The name field opens once one eye has 3 good shots; an eye with fewer than 3 is left out of the saved record.
-- **Users**: the registered people with their face thumbnail and shots per eye. Delete asks for confirmation in the row.
-- **Settings**: the camera index (auto-detect by default) and the match threshold, saved in `db/settings.json`.
+- **Users**: the registered people with their face thumbnail, iris shots per eye and face shots. Delete asks for confirmation in the row.
+- **Analysis**: record a session through the running camera (a name label and 5–120 s), then see how each matcher scores it against every registered user: sample frames with their processing, each frame's distance to each user, a decision per frame, the share of frames given to each user and the 3-frame vote. "Enroll from this session" registers the recorded person.
+- **Settings**: the camera index (auto-detect by default), the live matcher and its threshold, saved in `db/settings.json`.
 
 One worker thread owns the camera, the face tracker and the vote. The web page polls `/api/state` four times a second and streams `/video.mjpg`. The server listens on 127.0.0.1 only, and enrolled templates stay in `db/` (gitignored).
 
+## Webcam matchers
+
+At webcam resolution the iris code carries almost no identity (a ~14 px iris radius in visible light: the same eye and a different eye both score about 0.46). The app therefore has three pluggable matchers (`iris/matchers.py`), and the Settings page picks the one that decides live:
+
+| Matcher | Features | Distance |
+|---|---|---|
+| `iris` | the masked iris code from the CASIA pipeline, seeded by the landmarks | Hamming, ±8 code columns |
+| `eye` | each eye region aligned on its corners, the eye opening masked; uniform-LBP grid histograms + HOG (`iris/periocular.py`) | 1 − cosine, both eyes averaged |
+| `face` | OpenCV SFace embedding of the face aligned by the YuNet detector; both ONNX models (39 MB, from the OpenCV Zoo) are downloaded into `models/` on first use | 1 − cosine |
+
+Registration keeps 10 raw shots per person (face crop + landmarks in `db/users/<id>/raw/`), so every matcher can be recomputed. Users registered before raw shots were kept only work with the iris matcher.
+
+Recorded sessions (`captures/rec/<label>/<time>/`, from the Analysis page or `python -m iris.record --label NAME`) are evaluated across sessions with:
+
+```
+.venv\Scripts\python -m iris.session --evaluate                   # every session; --split also halves each one
+.venv\Scripts\python -m iris.session --enroll <session> --name N  # register a person from a session
+```
+
+Each session in turn is enrolled as a one-user gallery of 10 frames, and every frame of every other session is scored against it (genuine for the same label, impostor otherwise). The threshold is fitted on one fold of galleries and the false-accept and false-reject rates are reported on the other.
+
 ## Layout
 
-- `iris/`: the package, containing shared config, Unicode-safe image I/O, the dataset index, segmentation (`segment.py`), rubber-sheet normalization (`normalize.py`), iris-code encoding (`encode.py`), the template pipeline (`pipeline.py`), template matching (`match.py`), the evaluation harness (`evaluate.py`), the enrollment database with 1:N identification (`database.py`) the live camera pipeline (`camera.py`) and the local web app (`app.py` with its page in `iris/web/`).
+- `iris/`: the package, containing shared config, Unicode-safe image I/O, the dataset index, segmentation (`segment.py`), rubber-sheet normalization (`normalize.py`), iris-code encoding (`encode.py`), the template pipeline (`pipeline.py`), template matching (`match.py`), the evaluation harness (`evaluate.py`), the enrollment database with 1:N identification (`database.py`), the live camera pipeline (`camera.py`), the webcam matchers (`matchers.py`, `periocular.py`), session recording and analysis (`record.py`, `session.py`) and the local web app (`app.py` with its page in `iris/web/`).
 - The original prototype scripts were removed in S4. `git checkout prototype` shows them.
 - `tests/`: the pytest suite.

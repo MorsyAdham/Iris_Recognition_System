@@ -294,8 +294,12 @@ def native_sharpness(frame: np.ndarray, geom: EyeGeometry, gray_mode: str = GRAY
     return sharpness(to_gray(crop, gray_mode))
 
 
-def quality(geom: EyeGeometry, sharp: float, previous: EyeGeometry | None) -> tuple[dict, list[str]]:
-    """Gate scores and the list of failed checks."""
+def quality(geom: EyeGeometry, sharp: float, previous: EyeGeometry | None,
+            check_motion: bool = True) -> tuple[dict, list[str]]:
+    """Gate scores and the list of failed checks.
+
+    check_motion=False skips the motion check: recorded frames are a quarter second
+    apart, so their frame-to-frame movement says nothing about motion blur."""
     motion = (float(np.hypot(geom.center[0] - previous.center[0], geom.center[1] - previous.center[1]))
               / max(geom.radius, 1e-6)) if previous is not None else None
     scores = {"iris_px": geom.radius, "sharpness": sharp, "openness": geom.openness, "motion": motion}
@@ -306,13 +310,14 @@ def quality(geom: EyeGeometry, sharp: float, previous: EyeGeometry | None) -> tu
         failed.append("blurry")
     if geom.openness < MIN_OPENNESS:
         failed.append("eye_closed")
-    if motion is None or motion > MAX_MOTION:
+    if check_motion and (motion is None or motion > MAX_MOTION):
         failed.append("moving")
     return scores, failed
 
 
 def process_frame(frame: np.ndarray, landmarks: np.ndarray, previous: dict[str, EyeGeometry] | None = None,
-                  gray_mode: str = GRAY_MODE, encode: bool = True) -> dict[str, EyeCapture]:
+                  gray_mode: str = GRAY_MODE, encode: bool = True,
+                  check_motion: bool = True) -> dict[str, EyeCapture]:
     """Both eyes of one frame: crop, gate and (if the gate passes) segment + encode."""
     from .pipeline import make_template
 
@@ -321,7 +326,8 @@ def process_frame(frame: np.ndarray, landmarks: np.ndarray, previous: dict[str, 
         crop, factor = crop_eye(frame, geom.center, geom.radius)
         gray = to_gray(crop, gray_mode)
         seed = (CROP_SIZE / 2, CROP_SIZE / 2, geom.radius * factor)
-        scores, failed = quality(geom, native_sharpness(frame, geom, gray_mode), (previous or {}).get(eye))
+        scores, failed = quality(geom, native_sharpness(frame, geom, gray_mode), (previous or {}).get(eye),
+                                 check_motion)
         cap = EyeCapture(eye, geom, crop, gray, seed, scores, failed)
         if not failed and encode:
             cap.seg, cap.strip, _, cap.template = make_template(gray, seed=seed, region=eye_region(geom, factor))

@@ -1,4 +1,4 @@
-"""Local web app: live identification, guided registration, users and settings.
+"""Local web app: live identification, guided registration, session analysis, users, settings.
 
     python -m iris.app                      # serves http://127.0.0.1:8000 and opens the browser
     options: --camera N, --port P, --host H, --no-browser
@@ -14,6 +14,10 @@ The video (MJPEG) is drawn from the camera's newest frame at its own rate, so it
 stays smooth while segmentation runs at 2-6 frames per second. It is mirrored for
 display only; every computation uses the unmirrored frame, where L/R are the
 subject's anatomical eyes.
+
+The live decision uses one matcher, chosen in Settings (iris code, eye region or
+face; see iris.matchers). The Analysis page records a session through the running
+camera and scores it with all three matchers in a background thread.
 """
 from __future__ import annotations
 
@@ -36,8 +40,11 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import camera as cam
+from . import matchers as M
+from . import record as rec
+from . import session as sess
 from .config import DB_DIR
-from .database import DEFAULT_THRESHOLD, EYES, MIN_CAPTURES, Database
+from .database import DEFAULT_THRESHOLD, EYES, MIN_CAPTURES, MIN_RAW, Database
 
 WEB_DIR = Path(__file__).parent / "web"
 ENROLL_TARGET = 5          # shots per eye the guided capture aims for (>= MIN_CAPTURES)
@@ -50,16 +57,26 @@ DECISION_REPEAT_S = 10.0  # an unchanged decision is logged again after this lon
 VIDEO_WIDTH = 960
 VIDEO_FPS = 25
 JPEG_QUALITY = 82
-THRESHOLD_RANGE = (0.20, 0.50)
+THRESHOLD_RANGE = (0.20, 0.50)  # iris code
+RAW_TARGET = 10           # raw shots (face crop + landmarks) a registration collects
+RAW_SPACING_S = 0.5
+VOTE_INTERVAL_S = 0.25    # eye-region and face matchers vote at most this often (recordings use 4/s too)
+REC_RATE = 4.0            # frames saved per second while recording a session
+REC_SECONDS = (5, 120)
 # Confidence shown on the result card: a linear map of the fused Hamming distance,
 # 0.50 (what two unrelated irises give: half the bits disagree) -> 0% and 0.25 -> 100%.
 CHANCE_DISTANCE, STRONG_DISTANCE = 0.50, 0.25
 
 
-def confidence(distance: float) -> float:
+def confidence(distance: float, matcher: str = "iris", threshold: float | None = None) -> float:
+    """0-1 display value. Iris: 0 at chance (0.50), 1 at 0.25. Others: 0 at 1.5x, 1 at 0.5x the threshold."""
     if not np.isfinite(distance):
         return 0.0
-    return float(np.clip((CHANCE_DISTANCE - distance) / (CHANCE_DISTANCE - STRONG_DISTANCE), 0.0, 1.0))
+    if matcher == "iris":
+        chance, strong = CHANCE_DISTANCE, STRONG_DISTANCE
+    else:
+        chance, strong = 1.5 * threshold, 0.5 * threshold
+    return float(np.clip((chance - distance) / (chance - strong), 0.0, 1.0))
 
 
 # ----------------------------------------------------------------------------- settings
@@ -67,14 +84,28 @@ def confidence(distance: float) -> float:
 @dataclass
 class Settings:
     camera: int | None = None          # None = auto-detect
-    threshold: float = DEFAULT_THRESHOLD
+    threshold: float = DEFAULT_THRESHOLD   # iris code threshold
+    matcher: str = "iris"              # the matcher that decides live
+    thresholds: dict = field(default_factory=dict)   # thresholds of the other matchers
+
+    def threshold_for(self, name: str) -> float:
+        if name == "iris":
+            return self.threshold
+        return float(self.thresholds.get(name, M.CLASSES[name].default_threshold))
+
+    @property
+    def active_threshold(self) -> float:
+        return self.threshold_for(self.matcher)
 
     @classmethod
     def load(cls, path: Path) -> "Settings":
         if path.exists():
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
-                return cls(**{k: v for k, v in data.items() if k in ("camera", "threshold")})
+                s = cls(**{k: v for k, v in data.items() if k in ("camera", "threshold", "matcher", "thresholds")})
+                if s.matcher not in M.NAMES:
+                    s.matcher = "iris"
+                return s
             except (ValueError, TypeError):
                 pass
         return cls()
@@ -138,12 +169,22 @@ class Enrollment:
     last: dict[str, float] = field(default_factory=lambda: {e: 0.0 for e in EYES})
     thumb: np.ndarray | None = None
     previews: dict[str, list] = field(default_factory=lambda: {e: [] for e in EYES})  # JPEG per shot
+    raw: list = field(default_factory=list)   # (face crop, landmarks) for the eye-region and face matchers
+    raw_last: float = 0.0
 
     def progress(self) -> dict:
         counts = {e: len(v) for e, v in self.shots.items()}
         return {"counts": counts, "target": ENROLL_TARGET, "min": MIN_CAPTURES,
-                "ready": any(n >= MIN_CAPTURES for n in counts.values()),
-                "complete": all(n >= ENROLL_TARGET for n in counts.values())}
+                "raw": len(self.raw), "raw_target": RAW_TARGET,
+                "ready": any(n >= MIN_CAPTURES for n in counts.values()) or len(self.raw) >= MIN_RAW,
+                "complete": all(n >= ENROLL_TARGET for n in counts.values()) and len(self.raw) >= RAW_TARGET}
+
+    def add_raw(self, shot, now: float) -> bool:
+        if shot is None or len(self.raw) >= RAW_TARGET or now - self.raw_last < RAW_SPACING_S:
+            return False
+        self.raw.append(shot)
+        self.raw_last = now
+        return True
 
     def add(self, good: dict[str, cam.EyeCapture], now: float) -> bool:
         took = False
@@ -170,8 +211,9 @@ class Engine:
     """
 
     def __init__(self, db_root: Path | str = DB_DIR, camera: int | None = None,
-                 open_source=None, make_pipeline=None):
+                 open_source=None, make_pipeline=None, rec_root: Path | str = sess.REC_DIR):
         self.db_root = Path(db_root)
+        self.rec_root = Path(rec_root)
         self.settings_path = self.db_root / "settings.json"
         self.settings = Settings.load(self.settings_path)
         self.camera_override = camera                       # --camera: used, not saved
@@ -207,6 +249,11 @@ class Engine:
         self._good_times: list[float] = []
         self.history: deque = deque()             # (wall time, distance, eye distances) per identified frame
         self.decisions: deque = deque(maxlen=DECISION_LOG)   # decision changes, newest last
+        self._last_vote = 0.0
+        self.recording: dict | None = None        # session being recorded (worker thread only)
+        self.job: dict | None = None              # published: recording or analysis progress
+        self._job_thread: threading.Thread | None = None
+        self.analysis_matchers = M.NAMES          # matchers a session analysis runs (tests drop "face")
 
     # ------------------------------------------------------------ lifecycle
 
@@ -299,8 +346,19 @@ class Engine:
             mode = self.mode
         st = pipeline.step(frame, now, identify=False)
         if mode == "identify":
-            with self.db_lock:
-                pipeline.vote(st)
+            if self.settings.matcher == "iris":
+                with self.db_lock:
+                    pipeline.vote(st)
+            elif st.landmarks is not None and now - self._last_vote >= VOTE_INTERVAL_S:
+                self._last_vote = now
+                self._vote_matcher(pipeline, st, frame)
+        if self.recording is not None:
+            self._record(frame, st, now)
+        raw = None
+        if mode == "register" and st.landmarks is not None and rec.usable(st.landmarks) \
+                and not any("moving" in c.failed for c in st.caps.values()):
+            x0, y0, x1, y1 = rec.face_box(st.landmarks, frame.shape)
+            raw = (frame[y0:y1, x0:x1].copy(), st.landmarks - np.array([x0, y0], np.float32))
         images = {(e, k): v for e, c in st.good.items() for k, v in eye_images(c).items()}
         snapshot = jpeg(display_frame(frame, [], 480)) if st.good else None
         thumb = (face_thumbnail(frame, st.landmarks)
@@ -336,6 +394,7 @@ class Engine:
                 if thumb is not None:
                     self.enrollment.thumb = thumb
                 self.enrollment.add(st.good, now)
+                self.enrollment.add_raw(raw, now)
             elif st.decision is not None:
                 d = st.decision
                 ident = st.ident
@@ -345,8 +404,10 @@ class Engine:
                     "user_id": d.user.id if d.user else None,
                     "name": d.user.name if d.user else None,
                     "distance": round(d.distance, 4) if np.isfinite(d.distance) else None,
-                    "confidence": round(confidence(d.distance), 3),
-                    "threshold": self.db.threshold,
+                    "confidence": round(confidence(d.distance, self.settings.matcher,
+                                                   self.settings.active_threshold), 3),
+                    "threshold": self.settings.active_threshold,
+                    "matcher": self.settings.matcher,
                     "eyes": {e: round(v, 4) for e, v in (ident.eyes if ident else {}).items()},
                     "candidate": cand.name if cand is not None else None,
                     "has_thumb": bool(d.user) and (self.db.root / "users" / d.user.id / "thumb.png").exists(),
@@ -358,6 +419,126 @@ class Engine:
                     self.prompt = False
                 elif now >= self.cooldown_until:
                     self.prompt = True
+
+    def _vote_matcher(self, pipeline, st, frame: np.ndarray) -> None:
+        """Identify one frame with the eye-region or face matcher and add it to the vote."""
+        m = M.get(self.settings.matcher)
+        probe = m.extract(frame, st.landmarks)
+        if not probe:
+            return
+        with self.db_lock:
+            st.ident = self.db.identify_with(m, probe, self.settings.active_threshold)
+        st.decision = pipeline.voter.add(st.ident)
+
+    # ------------------------------------------------------------ sessions
+
+    def _record(self, frame: np.ndarray, st, now: float) -> None:
+        r = self.recording
+        if st.landmarks is not None and now - r["last"] >= 1.0 / REC_RATE and rec.usable(st.landmarks):
+            rec.save_frame(r["folder"], r["saved"], frame, st.landmarks, now - r["t0"])
+            r["saved"] += 1
+            r["last"] = now
+        done = now - r["t0"] >= r["seconds"]
+        with self.lock:
+            self.job.update(saved=r["saved"], progress=min(1.0, (now - r["t0"]) / r["seconds"]))
+        if done:
+            self.recording = None
+            if r["saved"]:
+                self._start_job("analyze", r["session"])
+            else:
+                with self.lock:
+                    self.job.update(status="error", message="no usable frame: was a face in view with the eyes open?")
+
+    def session_folder(self, session_id: str) -> Path:
+        label, _, stamp = session_id.partition("/")
+        if not (rec.check_label(label) and stamp and stamp.replace("-", "").isalnum()):
+            raise ValueError("bad session id")
+        folder = self.rec_root / label / stamp
+        if not folder.is_dir():
+            raise KeyError(session_id)
+        return folder
+
+    def busy(self) -> bool:
+        with self.lock:
+            return self.job is not None and self.job["status"] == "running"
+
+    def start_recording(self, label: str, seconds: float) -> dict:
+        rec.check_label(label)
+        lo, hi = REC_SECONDS
+        if not lo <= seconds <= hi:
+            raise ValueError(f"seconds must be between {lo} and {hi}")
+        if self.busy():
+            raise ValueError("a recording or analysis is already running")
+        if self.status != "running":
+            raise ValueError("the camera is not running")
+        folder = self.rec_root / label / time.strftime("%Y%m%d-%H%M%S")
+        folder.mkdir(parents=True, exist_ok=True)
+        session = f"{label}/{folder.name}"
+        with self.lock:
+            self.job = {"kind": "record", "session": session, "status": "running", "progress": 0.0,
+                        "saved": 0, "seconds": seconds, "message": "recording"}
+        self.recording = {"folder": folder, "session": session, "t0": time.monotonic(), "last": 0.0,
+                          "seconds": float(seconds), "saved": 0}
+        return dict(self.job)
+
+    def start_analysis(self, session_id: str) -> dict:
+        self.session_folder(session_id)
+        if self.busy():
+            raise ValueError("a recording or analysis is already running")
+        self._start_job("analyze", session_id)
+        return dict(self.job)
+
+    def _start_job(self, kind: str, session_id: str) -> None:
+        with self.lock:
+            self.job = {"kind": kind, "session": session_id, "status": "running", "progress": 0.0,
+                        "message": "starting"}
+
+        def progress(msg: str, frac: float) -> None:
+            with self.lock:
+                self.job.update(message=msg, progress=round(frac, 3))
+
+        def work() -> None:
+            try:
+                db = Database(self.db_root)   # its own copy: the live matcher keeps running meanwhile
+                thresholds = {n: self.settings.threshold_for(n) for n in M.NAMES}
+                sess.analyze(self.session_folder(session_id), db, thresholds, self.analysis_matchers,
+                             progress=progress)
+                with self.lock:
+                    self.job.update(status="done", progress=1.0, message="done")
+            except Exception as exc:
+                with self.lock:
+                    self.job.update(status="error", message=f"{type(exc).__name__}: {exc}")
+
+        self._job_thread = threading.Thread(target=work, name="iris-analysis", daemon=True)
+        self._job_thread.start()
+
+    def sessions(self) -> list[dict]:
+        out = []
+        for folder in reversed(sess.find_sessions(self.rec_root)):
+            item = {"id": f"{sess.label_of(folder)}/{folder.name}", "label": sess.label_of(folder),
+                    "stamp": folder.name, "frames": len(list(folder.glob("[0-9][0-9][0-9][0-9].npz"))),
+                    "analyzed": (folder / sess.ANALYSIS_JSON).exists(), "votes": None}
+            if item["analyzed"]:
+                try:
+                    a = json.loads((folder / sess.ANALYSIS_JSON).read_text(encoding="utf-8"))
+                    item["votes"] = {n: r["vote"]["name"] for n, r in a["matchers"].items()}
+                except (ValueError, KeyError):
+                    item["analyzed"] = False
+            out.append(item)
+        return out
+
+    def analysis(self, session_id: str) -> dict | None:
+        path = self.session_folder(session_id) / sess.ANALYSIS_JSON
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+    def enroll_session(self, session_id: str, name: str):
+        folder = self.session_folder(session_id)
+        if self.busy():
+            raise ValueError("wait for the running recording or analysis to finish")
+        with self.db_lock:
+            user = sess.enroll(folder, self.db, name)
+        self._reset_vote.set()
+        return user
 
     def _log_decision(self, r: dict) -> None:
         """Append to the decision log when the answer changes, or repeats after DECISION_REPEAT_S."""
@@ -389,7 +570,9 @@ class Engine:
                 "users": len(self.db.users),
                 "history": [{"t": t, "d": d, "eyes": eyes} for t, d, eyes in self.history],
                 "decisions": list(self.decisions),
-                "threshold": self.db.threshold,
+                "threshold": self.settings.active_threshold,
+                "matcher": M.describe(self.settings.matcher),
+                "job": dict(self.job) if self.job else None,
             }
 
     def touch(self) -> None:
@@ -435,10 +618,10 @@ class Engine:
         if self.mode != "register" or enrollment is None:
             raise ValueError("no registration in progress")
         captures = enrollment.captures()
-        if not captures:
-            raise ValueError(f"need {MIN_CAPTURES} good shots of at least one eye")
+        if not captures and len(enrollment.raw) < MIN_RAW:
+            raise ValueError(f"need {MIN_CAPTURES} good shots of at least one eye, or {MIN_RAW} face shots")
         with self.db_lock:
-            user = self.db.enroll(name, captures, enrollment.thumb)
+            user = self.db.enroll(name, captures, enrollment.thumb, enrollment.raw)
         with self.lock:
             self.mode, self.enrollment, self.prompt, self.result = "identify", None, False, None
         self._reset_vote.set()
@@ -464,14 +647,22 @@ class Engine:
             img = self.db.thumbnail(user_id)
         return jpeg(img) if img is not None else None
 
-    def update_settings(self, camera: int | None, threshold: float) -> dict:
-        lo, hi = THRESHOLD_RANGE
+    def update_settings(self, camera: int | None, threshold: float, matcher: str | None = None) -> dict:
+        """threshold applies to matcher (default: the current one), which becomes the live matcher."""
+        matcher = matcher or self.settings.matcher
+        if matcher not in M.NAMES:
+            raise ValueError(f"matcher must be one of {', '.join(M.NAMES)}")
+        lo, hi = M.CLASSES[matcher].threshold_range
         if not lo <= threshold <= hi:
             raise ValueError(f"threshold must be between {lo} and {hi}")
         if camera is not None and not 0 <= camera <= 9:
             raise ValueError("camera index must be 0-9, or empty for auto-detect")
         changed_camera = camera != self.settings.camera
-        self.settings = Settings(camera, round(float(threshold), 3))
+        thr = round(float(threshold), 3)
+        thresholds = {k: v for k, v in self.settings.thresholds.items() if k != matcher}
+        if matcher != "iris":
+            thresholds[matcher] = thr
+        self.settings = Settings(camera, thr if matcher == "iris" else self.settings.threshold, matcher, thresholds)
         self.settings.save(self.settings_path)
         with self.db_lock:
             self.db.threshold = self.settings.threshold
@@ -491,6 +682,12 @@ class NameBody(BaseModel):
 class SettingsBody(BaseModel):
     camera: int | None = None
     threshold: float
+    matcher: str | None = None
+
+
+class RecordBody(BaseModel):
+    label: str
+    seconds: float = 30
 
 
 def create_app(engine: Engine | None = None, start_engine: bool = True):
@@ -515,6 +712,8 @@ def create_app(engine: Engine | None = None, start_engine: bool = True):
         response = await call_next(request)
         if request.url.path.startswith("/static/"):
             response.headers["Cache-Control"] = "no-cache"
+        elif request.url.path.startswith("/api/") and "Cache-Control" not in response.headers:
+            response.headers["Cache-Control"] = "no-store"   # state, sessions and reports change
         return response
 
     def jpg(data: bytes | None) -> Response:
@@ -599,12 +798,65 @@ def create_app(engine: Engine | None = None, start_engine: bool = True):
     @app.get("/api/settings")
     def get_settings():
         return {**asdict(engine.settings), "threshold_range": THRESHOLD_RANGE,
-                "default_threshold": DEFAULT_THRESHOLD, "camera_in_use": engine.camera_index}
+                "default_threshold": DEFAULT_THRESHOLD, "camera_in_use": engine.camera_index,
+                "matchers": [{**M.describe(n), "threshold": engine.settings.threshold_for(n)} for n in M.NAMES]}
 
     @app.post("/api/settings")
     def post_settings(body: SettingsBody):
         try:
-            return engine.update_settings(body.camera, body.threshold)
+            return engine.update_settings(body.camera, body.threshold, body.matcher)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+
+    def folder_of(label: str, stamp: str) -> Path:
+        try:
+            return engine.session_folder(f"{label}/{stamp}")
+        except (ValueError, KeyError):
+            raise HTTPException(404, "no such session")
+
+    @app.get("/api/sessions")
+    def get_sessions():
+        return {"sessions": engine.sessions(), "job": engine.state()["job"],
+                "rec_seconds": REC_SECONDS}
+
+    @app.post("/api/sessions/record")
+    def post_record(body: RecordBody):
+        try:
+            return engine.start_recording(body.label, body.seconds)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+
+    @app.post("/api/sessions/{label}/{stamp}/analyze")
+    def post_analyze(label: str, stamp: str):
+        folder_of(label, stamp)
+        try:
+            return engine.start_analysis(f"{label}/{stamp}")
+        except ValueError as exc:
+            raise HTTPException(409, str(exc))
+
+    @app.get("/api/sessions/{label}/{stamp}/analysis")
+    def get_analysis(label: str, stamp: str):
+        folder_of(label, stamp)
+        a = engine.analysis(f"{label}/{stamp}")
+        if a is None:
+            raise HTTPException(404, "not analysed yet")
+        return a
+
+    @app.get("/api/sessions/{label}/{stamp}/img/{name}")
+    def get_session_image(label: str, stamp: str, name: str):
+        folder = folder_of(label, stamp)
+        if not (name.endswith(".jpg") and name[:-4].replace("_", "").replace("-", "").isalnum()):
+            raise HTTPException(404)
+        path = folder / sess.ANALYSIS_DIR / name
+        if not path.is_file():
+            raise HTTPException(404)
+        return FileResponse(path, media_type="image/jpeg")
+
+    @app.post("/api/sessions/{label}/{stamp}/enroll")
+    def post_enroll_session(label: str, stamp: str, body: NameBody):
+        folder_of(label, stamp)
+        try:
+            return asdict(engine.enroll_session(f"{label}/{stamp}", body.name))
         except ValueError as exc:
             raise HTTPException(400, str(exc))
 

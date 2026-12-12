@@ -7,6 +7,9 @@ Layout of the store (default db/, gitignored):
     users.json                      users: id, name, created, template counts per eye
     users/<id>/<L|R>_<n>.npz        iris templates (encode.Template)
     users/<id>/thumb.png            optional thumbnail
+    users/<id>/raw/<n>.png|.npz     raw shots: face crop + 478 landmarks, so every matcher
+                                    (iris, eye region, face; see iris.matchers) can be
+                                    recomputed from them
 
 Identification compares a probe (one template per eye, L and/or R) with every
 enrolled template of the same eye. A user's score for an eye is the best
@@ -35,6 +38,7 @@ EYES = ("L", "R")
 MIN_CAPTURES = 3            # good captures needed per enrolled eye
 MIN_VALID_FRACTION = 0.25   # a capture is good when at least this fraction of its bits is valid
 MAX_SHIFT = 8               # code columns tried either way (same as iris.evaluate)
+MIN_RAW = 3                 # raw shots needed to enroll without iris templates
 # Accept when the fused distance is <= this. Set before the first simulation
 # run. On the enrolled half of the CASIA simulation (probe's own user removed)
 # the 0.1% / 1% open-set false-accept points sit at 0.413 / 0.422: ten times the
@@ -50,6 +54,7 @@ class User:
     name: str
     created: str
     eyes: dict[str, int] = field(default_factory=dict)  # eye -> number of templates
+    raw: int = 0                                         # raw shots (face crop + landmarks)
 
 
 @dataclass
@@ -106,26 +111,70 @@ class Database:
                     owners.append(ui)
             if codes:
                 self._gallery[eye] = (np.stack(codes), np.stack(masks), np.array(owners))
+        self._galleries: dict = {}   # matcher name -> iris.matchers.Gallery, built on first use
+
+    def gallery(self, matcher):
+        """Enrolled features of a matcher (iris.matchers.Matcher), over every user that has some.
+
+        Iris uses the stored templates; the other matchers are computed from the raw shots."""
+        if matcher.name not in self._galleries:
+            from .matchers import Gallery
+            feats = {}
+            for u in self.users:
+                if matcher.name == "iris":
+                    shots = [{eye: Template.load(self._user_dir(u.id) / f"{eye}_{k}.npz")}
+                             for eye in EYES for k in range(u.eyes.get(eye, 0))]
+                else:
+                    shots = [f for f in (matcher.extract(img, lm) for img, lm in self.raw_shots(u.id)) if f]
+                if shots:
+                    feats[u.id] = shots
+            self._galleries[matcher.name] = Gallery(matcher, feats)
+        return self._galleries[matcher.name]
+
+    def identify_with(self, matcher, probe: dict, threshold: float) -> Identification:
+        """identify() for any matcher: probe is matcher.extract() output."""
+        gal = self.gallery(matcher)
+        fused, per_part = gal.scores(probe)
+        if len(fused) == 0 or not np.isfinite(fused).any():
+            return Identification(None, 1.0, {})
+        k = int(np.argmin(fused))
+        best = self.get(gal.users[k])
+        dist = float(fused[k])
+        parts = {p: float(d[k]) for p, d in per_part.items() if not np.isnan(d[k])}
+        return Identification(best if dist <= threshold else None, dist, parts, best)
 
     # ------------------------------------------------------------ users
 
-    def enroll(self, name: str, captures: dict[str, list[Template]], thumbnail: np.ndarray | None = None) -> User:
-        """Store a new user. Each supplied eye needs >= MIN_CAPTURES good captures; at least one eye."""
+    def enroll(self, name: str, captures: dict[str, list[Template]], thumbnail: np.ndarray | None = None,
+               raw: list[tuple[np.ndarray, np.ndarray]] | None = None) -> User:
+        """Store a new user.
+
+        Each supplied eye needs >= MIN_CAPTURES good iris captures. raw holds (face crop,
+        landmarks) shots for the other matchers. A user needs one enrolled eye, or at
+        least MIN_RAW raw shots (an eye that falls short is then dropped, not an error)."""
         name = name.strip()
         if not name:
             raise ValueError("name is empty")
+        raw = list(raw or [])
         good = {eye: [t for t in captures.get(eye, []) if is_good(t)] for eye in EYES}
         for eye in EYES:
             if captures.get(eye) and len(good[eye]) < MIN_CAPTURES:
-                raise ValueError(f"eye {eye}: {len(good[eye])} good captures, need {MIN_CAPTURES}")
-        if not any(good.values()):
-            raise ValueError(f"no eye has {MIN_CAPTURES} good captures")
+                if len(raw) >= MIN_RAW:
+                    good[eye] = []
+                else:
+                    raise ValueError(f"eye {eye}: {len(good[eye])} good captures, need {MIN_CAPTURES}")
+        if not any(good.values()) and len(raw) < MIN_RAW:
+            raise ValueError(f"no eye has {MIN_CAPTURES} good captures and fewer than {MIN_RAW} raw shots")
         user = User(uuid.uuid4().hex[:12], name, datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                    {eye: len(ts) for eye, ts in good.items() if ts})
+                    {eye: len(ts) for eye, ts in good.items() if ts}, len(raw))
         folder = self._user_dir(user.id)
+        folder.mkdir(parents=True, exist_ok=True)
         for eye, ts in good.items():
             for k, t in enumerate(ts):
                 t.save(folder / f"{eye}_{k}.npz")
+        for k, (img, lm) in enumerate(raw):
+            write_image(folder / "raw" / f"{k:04d}.png", img)
+            np.savez_compressed(folder / "raw" / f"{k:04d}.npz", landmarks=np.asarray(lm, np.float32))
         if thumbnail is not None:
             folder.mkdir(parents=True, exist_ok=True)
             write_image(folder / "thumb.png", thumbnail)
@@ -146,6 +195,14 @@ class Database:
 
     def get(self, user_id: str) -> User | None:
         return next((u for u in self.users if u.id == user_id), None)
+
+    def raw_shots(self, user_id: str) -> list[tuple[np.ndarray, np.ndarray]]:
+        """The user's raw shots as (face crop, landmarks); [] for users enrolled before S7a."""
+        out = []
+        for npz in sorted((self._user_dir(user_id) / "raw").glob("*.npz")):
+            with np.load(npz) as z:
+                out.append((read_color(npz.with_suffix(".png")), z["landmarks"]))
+        return out
 
     def thumbnail(self, user_id: str) -> np.ndarray | None:
         path = self._user_dir(user_id) / "thumb.png"

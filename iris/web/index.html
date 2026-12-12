@@ -21,6 +21,10 @@
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M15.5 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c1.9.7 3.1 2.4 3.5 5.2"/></svg>
     <span>Users</span>
   </a>
+  <a class="rail-link" href="#analysis" data-view="analysis" title="Analysis" aria-label="Analysis">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 20.5h17"/><path d="M6.5 17V11M11 17V6M15.5 17v-8M20 17v-4"/></svg>
+    <span>Analysis</span>
+  </a>
   <a class="rail-link rail-bottom" href="#settings" data-view="settings" title="Settings" aria-label="Settings">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
     <span>Settings</span>
@@ -147,7 +151,7 @@
       <!-- distance -->
       <div class="panel dist">
         <div class="panel-head dist-head">
-          <h2>Match distance</h2>
+          <h2 id="dist-title">Match distance</h2>
           <p class="readout"><span class="readout-value" id="readout-value">–</span><span class="readout-note" id="readout-note">no comparisons yet</span></p>
         </div>
         <div class="dist-body">
@@ -174,6 +178,7 @@
           <th scope="col">Name</th>
           <th scope="col" class="num">Left eye</th>
           <th scope="col" class="num">Right eye</th>
+          <th scope="col" class="num">Face shots</th>
           <th scope="col">Registered</th>
           <th scope="col">Id</th>
           <th scope="col" class="col-act"><span class="sr">Actions</span></th>
@@ -184,6 +189,45 @@
         <h2>No one is registered yet</h2>
         <p>Sit in front of the camera on the Live screen. When it reports Not registered, choose Register.</p>
         <a class="btn btn-primary" href="#live">Go to Live</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ analysis -->
+  <section class="view" id="view-analysis" aria-labelledby="analysis-title" hidden>
+    <header class="title-row">
+      <h1 id="analysis-title">Analysis</h1>
+      <p class="status-line" id="an-status">Record a session, then see how each matcher scores it</p>
+    </header>
+    <div class="an-grid">
+      <aside class="an-side">
+        <form class="panel an-rec" id="rec-form">
+          <div class="panel-head"><h2>Record a session</h2></div>
+          <div class="an-rec-body">
+            <label for="rec-label">Who is in front of the camera</label>
+            <input id="rec-label" type="text" maxlength="40" pattern="[A-Za-z0-9_\-]+" placeholder="one word, e.g. adham" required aria-describedby="rec-note">
+            <label for="rec-seconds">Seconds</label>
+            <input id="rec-seconds" type="number" min="5" max="120" step="5" value="30" required>
+            <p class="note" id="rec-note">Sit 25 to 40 cm from the camera and look at it, turning your head a little now and then. Four frames a second are saved while a face with open eyes is in view.</p>
+            <div class="job" id="job" hidden>
+              <div class="job-track"><div class="job-fill" id="job-fill"></div></div>
+              <p class="note" id="job-text" aria-live="polite"></p>
+            </div>
+            <p class="error" id="rec-error" role="alert" hidden></p>
+            <button class="btn btn-primary" type="submit" id="btn-record">Record</button>
+          </div>
+        </form>
+        <div class="panel an-sessions">
+          <div class="panel-head"><h2>Sessions</h2><p id="sess-count"></p></div>
+          <ul class="sess-list" id="sess-list"></ul>
+        </div>
+      </aside>
+      <div class="panel an-main" id="an-main">
+        <div class="empty" id="an-empty">
+          <h2>No session selected</h2>
+          <p>Record one on the left, or pick a session. Each session is scored by all three matchers against every registered user.</p>
+        </div>
+        <div class="report" id="report" hidden></div>
       </div>
     </div>
   </section>
@@ -212,14 +256,24 @@
       </div>
       <div class="set-row">
         <div class="set-label">
+          <h2>Matcher</h2>
+          <p>What the live screen compares. The iris code is the method this project is about, but at webcam resolution it carries little identity. The eye region uses the lids, folds, lashes and brow around each eye. The face matcher uses OpenCV's SFace network on the whole face.</p>
+        </div>
+        <div class="set-panel">
+          <label for="set-matcher">Live matcher</label>
+          <select id="set-matcher"></select>
+        </div>
+      </div>
+      <div class="set-row">
+        <div class="set-label">
           <h2>Match threshold</h2>
-          <p>A person is identified when the Hamming distance between the live iris code and their best enrolled code is at or below this value. Lower is stricter: fewer false accepts, more people reported as not registered.</p>
-          <p class="set-current" id="thr-note">Default 0.40, chosen on the CASIA dataset; not yet calibrated for webcam captures.</p>
+          <p>A person is identified when the distance between the live frame and their closest enrolled shot is at or below this value. Lower is stricter: fewer false accepts, more people reported as not registered. Each matcher keeps its own threshold.</p>
+          <p class="set-current" id="thr-note"></p>
         </div>
         <div class="set-panel">
           <label for="set-threshold">Threshold</label>
           <input id="set-threshold" type="number" min="0.2" max="0.5" step="0.01" required aria-describedby="thr-range">
-          <p class="note" id="thr-range">Between 0.20 and 0.50. Two unrelated irises give about 0.48.</p>
+          <p class="note" id="thr-range"></p>
         </div>
       </div>
       <div class="set-save">

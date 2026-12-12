@@ -159,3 +159,18 @@ Each entry uses the same fields:
 - **Where:** `iris/app.py`, `iris/web/`, `iris/camera.py`, `iris/record.py`, `iris/periocular.py` (started), `run.bat`, `run.sh`, `requirements.txt`, `tests/test_app.py`, `README.md`.
 - **Result:** the app works end to end, and registration and the users list work. The live check found that the user is never recognised: the iris code is at chance level on this webcam (see S7a). S7 stays open until S7a gives the app a working matcher.
 
+
+## S7a (in progress). Webcam matchers and session analysis
+- **Wrong:** on webcam crops the iris code is at chance level. The same eye across sessions and the left eye against the right both score about 0.46 (d' ≈ 0). The app had one matcher, so it could never recognise anyone. Registration kept only iris templates, so no other method could be tried on enrolled people.
+- **Fix:** three pluggable matchers (iris code, eye region, face embedding) and an Analysis page that records a session and scores it with all three.
+- **How:**
+  - `iris/matchers.py`: every matcher turns a shot (image + 478 landmarks) into per-part features and has a batch distance. `Gallery` keeps the best shot per user and part and averages the parts, the same rule as `iris.database`.
+  - Eye region: the crop is aligned on the eye corners, and the eye opening (lid contour, dilated 5 px) is masked. It holds the iris, which carries no identity at this size, and the gaze, which changes. Uniform LBP histograms skip the masked pixels. HOG sees the opening filled with the surrounding grey. The two are concatenated with equal weight, so 1 − cosine is their mean distance.
+  - Face: SFace on the YuNet-aligned face. When YuNet misses, its five points come from the MediaPipe landmarks.
+  - The database keeps raw shots (face crop + landmarks) per user and builds each matcher's gallery on first use. Registration collects 10 raw shots 0.5 s apart alongside the iris shots. A person can also be enrolled from a recorded session.
+  - `iris/session.py`: per-session feature cache, cross-session evaluation (each session enrolled as a one-user gallery of 10 frames, the threshold fitted on one fold and reported on the other), and per-session analysis against the database (distance per user per frame, decisions, share, 3-frame vote, sample images) saved as `analysis.json` next to the session.
+  - Recorded frames are a quarter second apart, so the motion check of the quality gate is skipped offline (`check_motion=False`).
+  - App: matcher choice and per-matcher thresholds in Settings, and an Analysis page (record, analyse in a background thread with its own database copy, report, enroll from session). The eye and face matchers vote at most 4 times a second, the recording rate.
+- **Where:** `iris/matchers.py`, `iris/periocular.py`, `iris/session.py`, `iris/database.py`, `iris/camera.py`, `iris/record.py`, `iris/app.py`, `iris/web/`, `tests/test_matchers.py`, `tests/test_app.py`, `README.md`.
+- **Result so far:** within one session of the user (first half enrolled, second half probed): eye region distance 0.089 ± 0.017, face 0.101 ± 0.059, iris 0.414 ± 0.019 (37 of 84 frames usable). There are no impostor scores yet, and the cross-session results need a second recording of the user and one of a second person.
+

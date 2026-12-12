@@ -24,7 +24,7 @@ const FAIL_LABEL = {
 };
 
 async function api(path, options = {}) {
-  const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...options });
+  const res = await fetch(path, { cache: "no-store", headers: { "Content-Type": "application/json" }, ...options });
   let body = null;
   try { body = await res.json(); } catch { /* empty body */ }
   if (!res.ok) throw new Error((body && body.detail) || `${res.status} ${res.statusText}`);
@@ -38,11 +38,12 @@ function failLabel(reason) {
 }
 
 // ------------------------------------------------------------ routing
+const VIEWS = ["live", "users", "analysis", "settings"];
 let view = "live";
 function route() {
   view = (location.hash || "#live").slice(1);
-  if (!["live", "users", "settings"].includes(view)) view = "live";
-  for (const v of ["live", "users", "settings"]) $(`#view-${v}`).hidden = v !== view;
+  if (!VIEWS.includes(view)) view = "live";
+  for (const v of VIEWS) $(`#view-${v}`).hidden = v !== view;
   $$(".rail-link").forEach((a) => {
     if (a.dataset.view === view) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
@@ -50,6 +51,7 @@ function route() {
   setVideo(view === "live" && lastState && lastState.status === "running");
   if (view === "users") loadUsers();
   if (view === "settings") loadSettings();
+  if (view === "analysis") loadSessions();
 }
 window.addEventListener("hashchange", route);
 
@@ -198,7 +200,9 @@ function renderChart(s) {
   const w = Math.round(box.clientWidth), h = Math.round(box.clientHeight);
   if (w < 50 || h < 50) return;
   const pad = { l: 34, r: 6, t: 10, b: 18 };
-  const y0 = 0.15, y1 = 0.55;
+  setText($("#dist-title"), `Match distance · ${s.matcher.title}`);
+  const [y0, y1] = s.matcher.chart_range;
+  const chance = s.matcher.chance;
   const now = Date.now() / 1000;
   const X = (t) => pad.l + ((t - (now - 60)) / 60) * (w - pad.l - pad.r);
   const Y = (d) => pad.t + ((y1 - Math.min(y1, Math.max(y0, d))) / (y1 - y0)) * (h - pad.t - pad.b);
@@ -206,12 +210,15 @@ function renderChart(s) {
   const pts = (s.history || []).filter((p) => p.t >= now - 60);
   const p = [];
   p.push(`<rect class="zone" x="${pad.l}" y="${Y(thr)}" width="${w - pad.l - pad.r}" height="${Y(y0) - Y(thr)}"/>`);
-  for (const v of [0.2, 0.3, 0.4, 0.5]) {
+  const step = (y1 - y0) > 0.6 ? 0.2 : 0.1;
+  for (let v = Math.ceil((y0 + 0.01) / step) * step; v < y1 + 1e-9; v += step) {
     p.push(`<line class="grid" x1="${pad.l}" x2="${w - pad.r}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${pad.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v.toFixed(1)}</text>`);
   }
-  p.push(`<line class="chance" x1="${pad.l}" x2="${w - pad.r}" y1="${Y(0.5)}" y2="${Y(0.5)}"/>`,
-    `<text x="${w - pad.r - 2}" y="${Y(0.5) - 5}" text-anchor="end">strangers ≈ 0.5</text>`,
-    `<line class="thr" x1="${pad.l}" x2="${w - pad.r}" y1="${Y(thr)}" y2="${Y(thr)}"/>`,
+  if (chance) {
+    p.push(`<line class="chance" x1="${pad.l}" x2="${w - pad.r}" y1="${Y(chance)}" y2="${Y(chance)}"/>`,
+      `<text x="${w - pad.r - 2}" y="${Y(chance) - 5}" text-anchor="end">strangers ≈ ${chance}</text>`);
+  }
+  p.push(`<line class="thr" x1="${pad.l}" x2="${w - pad.r}" y1="${Y(thr)}" y2="${Y(thr)}"/>`,
     `<text class="zone-label" x="${pad.l + 6}" y="${Y(thr) + 14}">match zone ≤ ${thr.toFixed(2)}</text>`,
     `<text x="${pad.l}" y="${h - 3}">60 s ago</text><text x="${w - pad.r}" y="${h - 3}" text-anchor="end">now</text>`);
   for (const q of pts) p.push(`<circle class="pt${q.d <= thr ? " in" : ""}" cx="${X(q.t).toFixed(1)}" cy="${Y(q.d).toFixed(1)}" r="2.5"/>`);
@@ -323,7 +330,7 @@ function renderResult(s) {
     setText($("#idle-sub"), saved ? "Look at the camera again to be identified." : "A decision needs 3 good frames that agree.");
     return;
   }
-  const eyes = Object.entries(r.eyes).map(([e, d]) => `${EYE_NAME[e].toLowerCase()} ${fmt(d, 3)}`).join(", ");
+  const eyes = Object.entries(r.eyes).filter(([e]) => e in EYE_NAME).map(([e, d]) => `${EYE_NAME[e].toLowerCase()} ${fmt(d, 3)}`).join(", ");
   if (r.known) {
     show("result-known");
     setText($("#known-name"), r.name);
@@ -376,9 +383,10 @@ function renderRegister(s) {
     name.disabled = !p.ready;
     if (p.ready) name.focus();
   }
-  setText($("#reg-name-note"), p.ready
-    ? (p.complete ? "Both eyes are complete." : `Shots continue up to ${p.target} per eye; you can save now.`)
-    : `The name field opens once one eye has ${p.min} shots.`);
+  const face = ` Face shots ${p.raw}/${p.raw_target}.`;
+  setText($("#reg-name-note"), (p.ready
+    ? (p.complete ? "All shots taken." : `Shots continue up to ${p.target} per eye; you can save now.`)
+    : `The name field opens once one eye has ${p.min} shots, or there are 3 face shots.`) + face);
   $("#btn-save").disabled = !p.ready || !name.value.trim();
 }
 
@@ -388,6 +396,7 @@ async function poll() {
     const s = await api("/api/state");
     lastState = s;
     renderStatus(s);
+    if (view === "analysis") renderJob(s.job);
     if (view === "live") {
       renderGuide(s);
       renderResult(s);
@@ -452,10 +461,11 @@ async function loadUsers() {
       ? `<img class="avatar" src="/api/users/${u.id}/thumb.jpg" alt="${escapeHtml(u.name)}">`
       : `<div class="avatar avatar-none" aria-hidden="true">${escapeHtml(u.name.slice(0, 1).toUpperCase())}</div>`;
     const eye = (e) => (u.eyes[e] ? `<td class="num">${u.eyes[e]} shots</td>` : `<td class="num dash">–</td>`);
+    const raw = u.raw ? `<td class="num">${u.raw}</td>` : `<td class="num dash" title="registered before face shots were kept">–</td>`;
     return `<tr data-id="${u.id}">
       <td>${thumb}</td>
       <td class="name">${escapeHtml(u.name)}</td>
-      ${eye("L")}${eye("R")}
+      ${eye("L")}${eye("R")}${raw}
       <td class="hide-sm">${date(u.created)}</td>
       <td class="id hide-sm">${u.id}</td>
       <td class="act"><button class="btn btn-small btn-danger" type="button" data-act="ask">Delete</button></td>
@@ -486,15 +496,29 @@ $("#users-body").addEventListener("click", async (ev) => {
 });
 
 // ------------------------------------------------------------ settings
+let settingsData = null;
+function showMatcherThreshold(name) {
+  const m = settingsData.matchers.find((x) => x.name === name);
+  const t = $("#set-threshold");
+  t.min = m.threshold_range[0];
+  t.max = m.threshold_range[1];
+  t.value = m.threshold.toFixed(2);
+  $("#thr-range").textContent = `${m.title}: between ${m.threshold_range[0]} and ${m.threshold_range[1]}.`
+    + (m.chance ? ` Two unrelated irises give about ${m.chance}.` : "");
+  $("#thr-note").textContent = name === "iris"
+    ? `Default ${m.default_threshold.toFixed(2)}, chosen on the CASIA dataset; not calibrated for webcam captures.`
+    : `Default ${m.default_threshold.toFixed(2)} is a starting guess: fit it on the Analysis page from recorded sessions.`;
+}
 async function loadSettings() {
   const s = await api("/api/settings");
+  settingsData = s;
   $("#set-camera").value = s.camera === null ? "" : String(s.camera);
-  $("#set-threshold").value = s.threshold.toFixed(2);
-  $("#set-threshold").min = s.threshold_range[0];
-  $("#set-threshold").max = s.threshold_range[1];
+  $("#set-matcher").innerHTML = s.matchers.map((m) => `<option value="${m.name}">${escapeHtml(m.title)}</option>`).join("");
+  $("#set-matcher").value = s.matcher;
+  showMatcherThreshold(s.matcher);
   $("#cam-current").textContent = s.camera_in_use === null ? "In use: none" : `In use: camera ${s.camera_in_use}`;
-  $("#thr-note").textContent = `Default ${s.default_threshold.toFixed(2)}, chosen on the CASIA dataset; not yet calibrated for webcam captures.`;
 }
+$("#set-matcher").addEventListener("change", () => showMatcherThreshold($("#set-matcher").value));
 $("#settings-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const err = $("#set-error"), ok = $("#set-ok");
@@ -503,7 +527,8 @@ $("#settings-form").addEventListener("submit", async (ev) => {
   try {
     await api("/api/settings", {
       method: "POST",
-      body: JSON.stringify({ camera: camera === "" ? null : Number(camera), threshold: Number($("#set-threshold").value) }),
+      body: JSON.stringify({ camera: camera === "" ? null : Number(camera), threshold: Number($("#set-threshold").value),
+        matcher: $("#set-matcher").value }),
     });
     ok.hidden = false;
     setTimeout(() => { ok.hidden = true; }, 2500);
@@ -513,6 +538,212 @@ $("#settings-form").addEventListener("submit", async (ev) => {
     err.hidden = false;
   }
 });
+
+// ------------------------------------------------------------ analysis
+const MATCHER_TITLE = { iris: "Iris code", eye: "Eye region", face: "Face (SFace)" };
+const USER_COLORS = ["#0a84ff", "#30d158", "#bf5af2", "#ffd60a", "#64d2ff", "#ff9f0a", "#ff375f"];
+let sessionsData = [], selected = null, lastJobKey = "";
+
+function sessionLabel(s) {
+  const m = s.stamp.match(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/);
+  return m ? `${m[3]}/${m[2]} ${m[4]}:${m[5]}` : s.stamp;
+}
+
+async function loadSessions() {
+  let data;
+  try {
+    data = await api("/api/sessions");
+  } catch (e) {
+    setText($("#an-status"), `Could not load sessions (${e.message})`);
+    return;
+  }
+  sessionsData = data.sessions;
+  renderJob(data.job);
+  setText($("#sess-count"), `${sessionsData.length}`);
+  $("#sess-list").innerHTML = sessionsData.length ? sessionsData.map((s) => {
+    const votes = s.votes ? Object.entries(s.votes).map(([m, v]) => `<span class="vote-chip ${v && v !== "Not registered" ? "known" : ""}" title="${MATCHER_TITLE[m] || m}">${m}: ${escapeHtml(v || "–")}</span>`).join("") : `<span class="vote-chip">not analysed</span>`;
+    return `<li><button type="button" class="sess${s.id === selected ? " on" : ""}" data-id="${s.id}">
+      <span class="sess-top"><b>${escapeHtml(s.label)}</b><small>${sessionLabel(s)} · ${s.frames} frames</small></span>
+      <span class="sess-votes">${votes}</span></button></li>`;
+  }).join("") : `<li class="log-empty">No sessions yet</li>`;
+  if (!selected && sessionsData.length) selectSession(sessionsData[0].id);
+}
+
+$("#sess-list").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button.sess");
+  if (b) selectSession(b.dataset.id);
+});
+
+async function selectSession(id) {
+  selected = id;
+  $$("#sess-list button.sess").forEach((b) => b.classList.toggle("on", b.dataset.id === id));
+  const s = sessionsData.find((x) => x.id === id);
+  $("#an-empty").hidden = true;
+  const rep = $("#report");
+  rep.hidden = false;
+  if (!s || !s.analyzed) {
+    rep.innerHTML = `<div class="rep-head"><div><h2>${escapeHtml(id)}</h2><p class="note">${s ? s.frames : 0} frames, not analysed yet.</p></div>
+      <div class="rep-actions"><button class="btn btn-primary" type="button" data-act="analyze">Analyse</button></div></div>`;
+    return;
+  }
+  try {
+    renderReport(id, await api(`/api/sessions/${id}/analysis`));
+  } catch (e) {
+    rep.innerHTML = `<p class="error">${escapeHtml(e.message)}</p>`;
+  }
+}
+
+function userColor(users, uid) {
+  const ids = Object.keys(users);
+  return USER_COLORS[Math.max(0, ids.indexOf(uid)) % USER_COLORS.length];
+}
+
+function stripPlot(users, m) {
+  // one row per enrolled user: every frame's distance as a tick, threshold line across
+  const rows = Object.entries(m.per_user);
+  if (!rows.length) return `<p class="note">No registered user has data for this matcher.</p>`;
+  const all = rows.flatMap(([, v]) => v).concat([m.threshold]);
+  let lo = Math.min(...all), hi = Math.max(...all);
+  const padv = (hi - lo) * 0.08 || 0.05;
+  lo = Math.max(0, lo - padv); hi = hi + padv;
+  const w = 560, rh = 26, pl = 110, pr = 12, h = rows.length * rh + 24;
+  const X = (d) => pl + ((d - lo) / (hi - lo)) * (w - pl - pr);
+  const p = [];
+  rows.forEach(([uid, v], i) => {
+    const y = 8 + i * rh + rh / 2;
+    const col = userColor(users, uid);
+    p.push(`<text x="${pl - 10}" y="${y + 4}" text-anchor="end">${escapeHtml(users[uid] || uid)}</text>`,
+      `<line class="grid" x1="${pl}" x2="${w - pr}" y1="${y}" y2="${y}"/>`);
+    for (const d of v) p.push(`<line x1="${X(d).toFixed(1)}" x2="${X(d).toFixed(1)}" y1="${y - 8}" y2="${y + 8}" stroke="${col}" stroke-opacity=".45"/>`);
+    if (v.length) {
+      const med = v.slice().sort((a, b) => a - b)[Math.floor(v.length / 2)];
+      p.push(`<circle cx="${X(med).toFixed(1)}" cy="${y}" r="4" fill="${col}" stroke="#000" stroke-width="1"/>`);
+    }
+  });
+  const tx = X(m.threshold);
+  p.push(`<line class="thr" x1="${tx}" x2="${tx}" y1="2" y2="${h - 18}"/>`,
+    `<text x="${tx}" y="${h - 4}" text-anchor="middle">threshold ${m.threshold.toFixed(2)}</text>`,
+    `<text x="${pl}" y="${h - 4}">${lo.toFixed(2)}</text><text x="${w - pr}" y="${h - 4}" text-anchor="end">${hi.toFixed(2)}</text>`);
+  return `<svg class="plot" viewBox="0 0 ${w} ${h}" role="img" aria-label="Distance of every frame to each registered user">${p.join("")}</svg>`;
+}
+
+function timeline(users, m) {
+  const n = m.timeline.length;
+  if (!n) return "";
+  const w = 560, h = 18, cw = w / n;
+  const cells = m.timeline.map((f, i) => {
+    const fill = !f.usable || f.d === null ? "rgba(255,255,255,.06)" : f.user ? userColor(users, f.user) : "var(--negative)";
+    return `<rect x="${(i * cw).toFixed(2)}" y="0" width="${Math.max(1, cw - 0.5).toFixed(2)}" height="${h}" fill="${fill}"/>`;
+  }).join("");
+  return `<svg class="timeline" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Decision for each frame, in time order">${cells}</svg>`;
+}
+
+function shareBar(users, m) {
+  const total = Object.values(m.share).reduce((a, b) => a + b, 0) || 1;
+  const segs = Object.entries(m.share).sort((a, b) => b[1] - a[1]).map(([k, c]) => {
+    const col = k === "unknown" ? "var(--negative)" : userColor(users, k);
+    const name = k === "unknown" ? "Not registered" : (users[k] || k);
+    return { col, name, pct: (100 * c) / total };
+  });
+  return `<div class="share">${segs.map((s) => `<span style="width:${s.pct}%;background:${s.col}"></span>`).join("")}</div>
+    <p class="legend">${segs.map((s) => `<span><i style="background:${s.col}"></i>${escapeHtml(s.name)} ${s.pct.toFixed(0)}%</span>`).join("")}</p>`;
+}
+
+function renderReport(id, a) {
+  const [label, stamp] = id.split("/");
+  const img = (name) => (name ? `<img src="/api/sessions/${label}/${stamp}/img/${name}" alt="" loading="lazy">` : `<div class="img-none">–</div>`);
+  const cards = Object.entries(a.matchers).map(([name, m]) => {
+    const vote = m.vote.name ? escapeHtml(m.vote.name) : "No decision";
+    const cls = m.vote.result && m.vote.result !== "unknown" ? "known" : "";
+    return `<article class="mcard">
+      <header><h3>${MATCHER_TITLE[name] || name}</h3><span class="vote ${cls}">${vote}</span></header>
+      <p class="note">${m.usable} of ${a.frames} frames usable · threshold ${m.threshold.toFixed(2)} · ${m.vote.decided} voted decisions (3 frames agreeing)</p>
+      <h4>Distance to each registered user</h4>${stripPlot(a.users, m)}
+      <h4>Decision per frame</h4>${timeline(a.users, m)}
+      <h4>Share of frames</h4>${shareBar(a.users, m)}
+    </article>`;
+  }).join("");
+  const samples = (a.samples || []).map((s) => `<div class="sample">
+      <p class="note">frame ${s.frame} · ${s.t.toFixed(1)} s</p>
+      <div class="sample-row">${["R", "L"].filter((e) => s.eyes[e]).map((e) => {
+        const x = s.eyes[e];
+        return `<div class="eye-set"><figure>${img(x.crop)}<figcaption>${EYE_NAME[e]} eye</figcaption></figure>
+          <figure>${img(x.overlay)}<figcaption>${x.iris_ok ? "iris segmented" : "iris rejected"}</figcaption></figure>
+          <figure>${img(x.region)}<figcaption>eye region, opening masked</figcaption></figure>
+          <figure class="strip">${img(x.strip)}<figcaption>unwrapped iris</figcaption></figure></div>`;
+      }).join("")}${s.face ? `<div class="eye-set"><figure>${img(s.face)}<figcaption>face, aligned</figcaption></figure></div>` : ""}</div></div>`).join("");
+  $("#report").innerHTML = `<div class="rep-head">
+      <div><h2>${escapeHtml(a.session)}</h2>
+      <p class="note">${a.frames} frames over ${a.seconds} s · compared with ${Object.keys(a.users).length} registered users · <span class="pill warn">uncalibrated</span></p></div>
+      <div class="rep-actions">
+        <button class="btn" type="button" data-act="analyze">Analyse again</button>
+        <form class="enroll-form" id="enroll-form"><input id="enroll-name" type="text" maxlength="60" placeholder="Name" required aria-label="Name for enrolling this session">
+        <button class="btn btn-primary" type="submit">Enroll from this session</button></form>
+      </div></div>
+    <p class="error" id="rep-error" role="alert" hidden></p>
+    <div class="mcards">${cards}</div>
+    <h3 class="rep-sub">Sample frames and their processing</h3>
+    <div class="samples">${samples}</div>`;
+  $("#enroll-name").value = label;
+}
+
+$("#report").addEventListener("click", async (ev) => {
+  const b = ev.target.closest('button[data-act="analyze"]');
+  if (!b || !selected) return;
+  b.disabled = true;
+  try {
+    renderJob(await api(`/api/sessions/${selected}/analyze`, { method: "POST" }));
+  } catch (e) {
+    b.disabled = false;
+    setText($("#an-status"), e.message);
+  }
+});
+$("#report").addEventListener("submit", async (ev) => {
+  if (ev.target.id !== "enroll-form") return;
+  ev.preventDefault();
+  const err = $("#rep-error");
+  err.hidden = true;
+  try {
+    const u = await api(`/api/sessions/${selected}/enroll`, { method: "POST", body: JSON.stringify({ name: $("#enroll-name").value.trim() }) });
+    setText($("#an-status"), `Enrolled ${u.name}: ${u.raw} face shots, iris ${Object.keys(u.eyes).join("+") || "none"}. Analyse a session again to compare with them.`);
+  } catch (e) {
+    err.textContent = e.message;
+    err.hidden = false;
+  }
+});
+
+$("#rec-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const err = $("#rec-error");
+  err.hidden = true;
+  try {
+    const job = await api("/api/sessions/record", { method: "POST",
+      body: JSON.stringify({ label: $("#rec-label").value.trim(), seconds: Number($("#rec-seconds").value) }) });
+    selected = job.session;
+    renderJob(job);
+  } catch (e) {
+    err.textContent = e.message;
+    err.hidden = false;
+  }
+});
+
+function renderJob(job) {
+  const box = $("#job");
+  const running = job && job.status === "running";
+  $("#btn-record").disabled = running;
+  if (!job) { box.hidden = true; return; }
+  box.hidden = false;
+  $("#job-fill").style.width = `${Math.round((job.progress || 0) * 100)}%`;
+  $("#job-fill").classList.toggle("fail", job.status === "error");
+  const what = job.kind === "record" ? `Recording ${job.session}: ${job.saved || 0} frames` : `Analysing ${job.session}: ${job.message}`;
+  setText($("#job-text"), job.status === "error" ? `${job.session}: ${job.message}` : job.status === "done" ? `${job.session}: analysed` : what);
+  const key = `${job.session}|${job.kind}|${job.status}`;
+  if (key !== lastJobKey) {
+    const finished = lastJobKey && job.status !== "running";
+    lastJobKey = key;
+    if (finished || job.kind === "analyze") loadSessions().then(() => { if (finished && selected === job.session) selectSession(job.session); });
+  }
+}
 
 route();
 poll();

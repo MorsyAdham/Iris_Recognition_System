@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from iris import camera as cam
-from iris.app import ENROLL_TARGET, Engine, confidence, create_app
+from iris.app import ENROLL_TARGET, RAW_TARGET, Engine, confidence, create_app
 from iris.encode import Template
 
 RNG = np.random.default_rng(3)
@@ -21,10 +21,23 @@ def capture(code, flip=0.1):
     return Template(code ^ (RNG.random(SHAPE) < flip), RNG.random(SHAPE) < 0.9)
 
 
+def fake_landmarks() -> np.ndarray:
+    """478 points in a face box (150-500, 100-300) with both eyes open (openness 0.33)."""
+    lm = np.random.default_rng(0).uniform((150, 100), (500, 300), (478, 2)).astype(np.float32)
+    for eye, cx in (("R", 200.0), ("L", 440.0)):
+        idx = cam.EYE_LANDMARKS[eye]
+        lm[list(idx["iris"])] = [(cx, 180), (cx + 20, 180), (cx, 160), (cx - 20, 180), (cx, 200)]
+        lm[list(idx["corners"])] = [(cx - 30, 180), (cx + 30, 180)]
+        ang = np.linspace(np.pi, -np.pi, len(idx["contour"]), endpoint=False)   # eye opening: an ellipse
+        lm[list(idx["contour"])] = np.stack([cx + 30 * np.cos(ang), 180 + 10 * np.sin(ang)], axis=1)
+        lm[list(idx["lids"])] = [(cx, 170), (cx, 190)]
+    return lm
+
+
 class FakeSource:
     def __init__(self, index):
         self.index, self.n = index, 0
-        self.frame = np.full((360, 640, 3), 90, np.uint8)
+        self.frame = np.random.default_rng(1).integers(60, 120, (360, 640, 3), dtype=np.uint8)  # textured
         self.stopped = False
 
     def latest(self):
@@ -60,7 +73,7 @@ class FakePipeline(cam.LivePipeline):
             scores = {"iris_px": 20.0, "sharpness": 150.0, "openness": 0.3, "motion": 0.01}
             caps[eye] = cam.EyeCapture(eye, geom, crop, crop[:, :, 2].copy(), (140.0, 140.0, 54.0),
                                        scores, [], strip=np.full((64, 512), 128.0), template=capture(code))
-        landmarks = np.array([[150.0, 100.0], [500.0, 300.0]])
+        landmarks = fake_landmarks()
         out = cam.Step(landmarks, caps, dict(caps), hint=None)
         if identify:
             self.vote(out)
@@ -120,10 +133,12 @@ def test_register_then_identify(setup):
     assert s["mode"] == "register" and s["enrollment"]["counts"] == {"L": 2, "R": 2}
     assert not s["enrollment"]["ready"]
     assert client.post("/api/register/save", json={"name": "Ann"}).status_code == 400   # too few shots
-    s = frames(ANN, ENROLL_TARGET + 2)
+    s = frames(ANN, RAW_TARGET)
     assert s["enrollment"]["counts"] == {"L": ENROLL_TARGET, "R": ENROLL_TARGET} and s["enrollment"]["complete"]
+    assert s["enrollment"]["raw"] == RAW_TARGET
     r = client.post("/api/register/save", json={"name": "  Ann  "})
     assert r.status_code == 200 and r.json()["name"] == "Ann" and r.json()["eyes"] == {"L": 5, "R": 5}
+    assert r.json()["raw"] == RAW_TARGET and len(engine.db.raw_shots(r.json()["id"])) == RAW_TARGET
     s = engine.state()
     assert s["mode"] == "identify" and s["users"] == 1
 
@@ -187,11 +202,59 @@ def test_settings_validate_and_persist(setup, tmp_path):
     assert client.post("/api/settings", json={"camera": None, "threshold": 0.9}).status_code == 400
     assert client.post("/api/settings", json={"camera": 42, "threshold": 0.4}).status_code == 400
     r = client.post("/api/settings", json={"camera": 1, "threshold": 0.37})
-    assert r.status_code == 200 and r.json() == {"camera": 1, "threshold": 0.37}
+    assert r.status_code == 200 and r.json() == {"camera": 1, "threshold": 0.37, "matcher": "iris", "thresholds": {}}
     assert engine.db.threshold == 0.37 and engine._reconnect.is_set()
     again = Engine(tmp_path / "db", open_source=FakeSource, make_pipeline=lambda db: None)
     assert again.settings.camera == 1 and again.db.threshold == 0.37
     assert client.get("/api/settings").json()["threshold"] == 0.37
+    # another matcher: its own range and threshold; the iris threshold is kept
+    assert client.post("/api/settings", json={"camera": 1, "threshold": 0.9, "matcher": "eye"}).status_code == 400
+    assert client.post("/api/settings", json={"camera": 1, "threshold": 0.2, "matcher": "nose"}).status_code == 400
+    r = client.post("/api/settings", json={"camera": 1, "threshold": 0.2, "matcher": "eye"})
+    assert r.json() == {"camera": 1, "threshold": 0.37, "matcher": "eye", "thresholds": {"eye": 0.2}}
+    again = Engine(tmp_path / "db", open_source=FakeSource, make_pipeline=lambda db: None)
+    assert again.settings.matcher == "eye" and again.settings.active_threshold == 0.2
+    assert engine.state()["matcher"]["name"] == "eye" and engine.state()["threshold"] == 0.2
+
+
+def test_eye_region_matcher_live(setup):
+    engine, _, client, frames = setup
+    client.post("/api/register/start")
+    frames(ANN, RAW_TARGET)
+    assert client.post("/api/register/save", json={"name": "Ann"}).status_code == 200
+    assert client.post("/api/settings", json={"camera": 0, "threshold": 0.2, "matcher": "eye"}).status_code == 200
+    engine._reset_vote.clear()
+    s = frames(ANN, 3)
+    assert s["result"]["known"] and s["result"]["name"] == "Ann" and s["result"]["matcher"] == "eye"
+
+
+def test_record_analyse_and_enroll_session(setup, tmp_path):
+    engine, _, client, frames = setup
+    engine.rec_root = tmp_path / "rec"
+    engine.analysis_matchers = ("iris", "eye")      # the face matcher would download its models
+    engine.status = "running"
+    assert client.post("/api/sessions/record", json={"label": "a b", "seconds": 5}).status_code == 400
+    assert client.post("/api/sessions/record", json={"label": "ann", "seconds": 500}).status_code == 400
+    r = client.post("/api/sessions/record", json={"label": "ann", "seconds": 5})
+    assert r.status_code == 200
+    sid = r.json()["session"]
+    assert client.post("/api/sessions/record", json={"label": "ann", "seconds": 5}).status_code == 400  # busy
+    frames(ANN, 12)                                   # 6 s at 2 frames/s: every frame is saved
+    engine._job_thread.join(timeout=60)
+    job = engine.state()["job"]
+    assert job["status"] == "done", job
+    listed = client.get("/api/sessions").json()["sessions"]
+    assert listed[0]["id"] == sid and listed[0]["frames"] >= 10 and listed[0]["analyzed"]
+    label, stamp = sid.split("/")
+    a = client.get(f"/api/sessions/{label}/{stamp}/analysis").json()
+    assert set(a["matchers"]) == {"iris", "eye"} and a["matchers"]["eye"]["usable"] == a["frames"]
+    img = a["samples"][0]["eyes"]["L"]["region"]
+    assert client.get(f"/api/sessions/{label}/{stamp}/img/{img}").content[:2] == b"\xff\xd8"
+    assert client.get(f"/api/sessions/{label}/{stamp}/img/..%2Fx.jpg").status_code == 404
+    assert client.get("/api/sessions/ann/..%2F..%2Fdb/analysis").status_code == 404
+    r = client.post(f"/api/sessions/{label}/{stamp}/enroll", json={"name": "Ann"})
+    assert r.status_code == 200 and r.json()["raw"] == 10
+    assert [u["name"] for u in client.get("/api/users").json()] == ["Ann"]
 
 
 def test_images_video_and_page(setup):

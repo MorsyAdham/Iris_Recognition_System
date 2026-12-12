@@ -33,9 +33,31 @@ def face_box(landmarks: np.ndarray, shape, margin: float = MARGIN) -> tuple[int,
     return (max(0, int(x0 - mx)), max(0, int(y0 - my)), min(w, int(x1 + mx) + 1), min(h, int(y1 + my) + 1))
 
 
+def save_frame(out, k: int, frame: np.ndarray, landmarks: np.ndarray, t: float) -> None:
+    """Write frame number k of a session: the face crop (PNG) and its landmarks (.npz)."""
+    x0, y0, x1, y1 = face_box(landmarks, frame.shape)
+    stem = out / f"{k:04d}"
+    write_image(stem.with_suffix(".png"), frame[y0:y1, x0:x1])
+    np.savez_compressed(stem.with_suffix(".npz"), landmarks=landmarks - np.array([x0, y0], np.float32),
+                        frame_size=np.array(frame.shape[:2]), t=t)
+
+
+def usable(landmarks: np.ndarray) -> bool:
+    """A frame is recorded when both eyes are open."""
+    return min(g.openness for g in cam.eye_geometry(landmarks).values()) >= cam.MIN_OPENNESS
+
+
+def check_label(label: str) -> str:
+    if not re.fullmatch(r"[\w-]{1,40}", label or ""):
+        raise ValueError("label: 1-40 letters, digits, - and _ only")
+    return label
+
+
 def record(label: str, seconds: float = 60, index: int | None = None, rate: float = 4.0) -> dict:
-    if not re.fullmatch(r"[\w-]+", label):
-        raise SystemExit("label: letters, digits, - and _ only")
+    try:
+        check_label(label)
+    except ValueError as exc:
+        raise SystemExit(str(exc))
     idx = cam.camera_index(index)
     if idx is None:
         raise SystemExit("no working camera found (set --camera or IRIS_CAMERA)")
@@ -56,14 +78,9 @@ def record(label: str, seconds: float = 60, index: int | None = None, rate: floa
             now = time.monotonic()
             if landmarks is None or now - last_save < 1.0 / rate:
                 continue
-            geoms = cam.eye_geometry(landmarks)
-            if min(g.openness for g in geoms.values()) < cam.MIN_OPENNESS:
+            if not usable(landmarks):
                 continue
-            x0, y0, x1, y1 = face_box(landmarks, frame.shape)
-            stem = out / f"{saved:04d}"
-            write_image(stem.with_suffix(".png"), frame[y0:y1, x0:x1])
-            np.savez_compressed(stem.with_suffix(".npz"), landmarks=landmarks - np.array([x0, y0], np.float32),
-                                frame_size=np.array(frame.shape[:2]), t=now - t0)
+            save_frame(out, saved, frame, landmarks, now - t0)
             saved, last_save = saved + 1, now
             if saved % 20 == 0:
                 print(f"  {saved} frames saved")
