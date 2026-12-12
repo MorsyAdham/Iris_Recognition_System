@@ -128,3 +128,20 @@ Each entry uses the same fields:
 
   Seeds 1 and 2 give a one-eye false accept rate of 0.08% and 0.15%.
 
+
+## S6. Live camera pipeline
+- **Wrong:**
+  - The plan's live demo (§3 Phase 5) had no capture side: nothing turned a webcam frame into an iris template.
+  - [6] On webcam crops, eyelids and skin entered the mask, and with dark irises in visible light the pupil edge is often invisible, so `segment()` failed or mislabelled half the iris as eyelashes.
+  - [9] Webcam parameters (camera index, crop size, grey channel, gate thresholds) had no home.
+- **Fix:** `iris/camera.py`, a frame → landmarks → eye crop → quality gate → template pipeline with a K-frame vote, and a seeded mode in `segment()`.
+- **How:**
+  - MediaPipe Face Landmarker gives 478 landmarks including the iris circle and eyelid contours. It runs on a 640 px copy; the eye is cut from the full-resolution frame as a square 2.6× the iris radius, so the iris fills the crop the way `segment()` expects (radius ≈ 0.38 of the side).
+  - Grey channel decided experimentally: on 232 ungated crops of the user at 25–40 cm, the red channel segmented and encoded 43% and luminance 17% (melanin absorbs less red light, so a dark iris shows more texture).
+  - Quality gate from landmarks plus one image measure: iris radius, eye openness, frame-to-frame iris motion, and Laplacian variance measured at native resolution (on the upscaled crop every eye looked blurred, about 2.4).
+  - Seeded segmentation: the iris is searched within ±15% of the landmark circle (±25% let it jump to the skin edge), then the pupil inside it. If no pupil is found it is assumed concentric, and the lash threshold uses the darkest 1% of the crop instead of the pupil interior. The noise mask is clipped to the eyelid contour, eroded by 8% of the iris radius.
+  - L/R are the subject's anatomical eyes (CASIA naming), assuming unmirrored frames.
+  - Camera: `--camera`, then `IRIS_CAMERA`, then config, then auto-detect (largest working camera, blank virtual cameras skipped; `CAP_DSHOW` only on Windows).
+- **Where:** `iris/camera.py`, `iris/segment.py`, `iris/pipeline.py`, `iris/config.py`, `requirements.txt`, `.gitignore`, `tests/test_camera.py`, `README.md`.
+- **Why:** a 1080p webcam shows the iris at about 15–28 px radius in visible light, far from CASIA's near-infrared 100 px. Landmarks locate the eye and iris reliably, so they seed the classical segmentation instead of replacing it, and the gate plus vote throw away the many bad frames instead of trusting any single one.
+- **Result:** 2.4 good frames/s at 25–40 cm while the CPU was also rebuilding CASIA (5.7/s without that load); 11 of 12 random overlays correct by eye. CASIA results are unchanged (EER 1.14%, rank-1 97.4%), because unseeded segmentation follows the same code path.

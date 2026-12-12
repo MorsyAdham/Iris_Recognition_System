@@ -18,20 +18,6 @@ Run every command from the repo root with `.venv\Scripts\python`.
 
 ---
 
-## S6. Live camera pipeline
-**Goal:** go from a webcam frame to a quality-checked eye crop and then to a template.
-- Add dependencies: `mediapipe` (Face Mesh with iris landmarks gives the eye corners and the iris center and radius). The fallback is OpenCV YuNet or Haar cascades.
-- `iris/camera.py`: capture thread (highest resolution, camera index from config) and face detection. When a face is found:
-  - take a snapshot;
-  - crop each eye with padding;
-  - convert to grayscale using the red channel or a luminance mix (decided experimentally);
-  - run the quality gate: minimum iris radius in pixels, sharpness (Laplacian variance), eye openness (eyelid landmarks), no motion blur;
-  - seed segmentation with the MediaPipe iris circle.
-- Voting: decide "identified" or "unknown" only after K consistent good frames.
-- Script `python -m iris.camera --debug` shows the crops and quality scores live.
-
-**Accept:** at about 25–40 cm from the camera, ≥ 1 good eye capture per second on the user's machine; segmentation overlay on the crop looks right.
-
 ## S7. Local UI (the second priority)
 **Goal:** a polished local app that runs from one command.
 - Stack: FastAPI + uvicorn server (camera and pipeline in Python), browser front end served at `http://127.0.0.1:8000`, MJPEG or WebSocket video stream.

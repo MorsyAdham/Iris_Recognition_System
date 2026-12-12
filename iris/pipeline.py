@@ -34,11 +34,18 @@ def enhance(gray: np.ndarray) -> np.ndarray:
     return cv2.createCLAHE(clipLimit=2.0, tileGridSize=(tiles, tiles)).apply(gray)
 
 
-def make_template(gray: np.ndarray, clahe: bool = True):
-    """gray eye image -> (Segmentation, strip, strip_mask, Template or None)."""
-    seg = segment(gray)
+def make_template(gray: np.ndarray, clahe: bool = True, seed=None, region: np.ndarray | None = None):
+    """gray eye image -> (Segmentation, strip, strip_mask, Template or None).
+
+    `seed` is an optional iris circle (x, y, r) and `region` an optional bool mask of
+    the visible eye (e.g. the eyelid contour from face landmarks), both in image
+    coordinates; the noise mask is limited to `region`.
+    """
+    seg = segment(gray, seed)
     if not seg.ok:
         return seg, None, None, None
+    if region is not None:
+        seg.mask = seg.mask & region
     img = enhance(gray) if clahe else gray
     strip, strip_mask = normalize(img, seg.pupil, seg.iris, seg.mask)
     return seg, strip, strip_mask, encode(strip, strip_mask)

@@ -12,6 +12,9 @@ results/
 db/
 captures/
 
+# Downloaded models (fetched on first run)
+models/
+
 # OS
 Thumbs.db
 desktop.ini

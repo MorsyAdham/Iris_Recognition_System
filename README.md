@@ -79,8 +79,26 @@ The simulation enrolls half of the CASIA subjects (first 3 images per eye; 112 u
 
 With seeds 1 and 2 the one-eye false accept rate is 0.08% and 0.15%, so it is low but not exactly zero.
 
+## Live camera
+
+`iris/camera.py` turns webcam frames into iris templates:
+
+1. A capture thread keeps the newest frame at the camera's highest resolution. The camera is auto-detected: blank virtual cameras are skipped and the largest working one wins. Override it with `--camera N` or the `IRIS_CAMERA` environment variable.
+2. MediaPipe Face Landmarker (478 landmarks, iris included) runs on a 640 px wide copy. Its model (3.7 MB, Apache 2.0) is downloaded into `models/` (gitignored) on first run.
+3. Each eye is cut from the full frame as a square 2.6× the landmark iris radius, so the iris fills the crop the way `segment()` expects. The crop is resized to 280 px and converted to grey using the **red channel**, which segments better than luminance (43% vs 17% of ungated crops).
+4. Quality gate: iris radius ≥ 12 px, sharpness (Laplacian variance at native resolution) ≥ 60, eye openness (lid gap / eye width) ≥ 0.20, and iris movement since the last frame ≤ 0.12 of its radius.
+5. Eyes that pass are segmented with the landmark iris circle as a seed. If no pupil edge is visible (dark iris in visible light), the pupil is assumed concentric. The noise mask is clipped to the eyelid contour from the landmarks before normalizing and encoding.
+6. `Voter` gives a result (a user, or not registered) only after K = 3 consecutive good frames agree.
+
+```
+.venv\Scripts\python -m iris.camera --debug          # live window: crops, overlays, scores, captures/s
+.venv\Scripts\python -m iris.camera --seconds 30 --save   # headless rate check; good crops go to captures/
+```
+
+L and R are the subject's own eyes, assuming the camera delivers unmirrored frames (as OpenCV does). At 25–40 cm a 1080p webcam shows an iris radius of about 18–25 px, so the webcam threshold still needs calibrating on webcam data (S8).
+
 ## Layout
 
-- `iris/`: the package, containing shared config, Unicode-safe image I/O, the dataset index, segmentation (`segment.py`), rubber-sheet normalization (`normalize.py`), iris-code encoding (`encode.py`), the template pipeline (`pipeline.py`), template matching (`match.py`), the evaluation harness (`evaluate.py`) and the enrollment database with 1:N identification (`database.py`).
+- `iris/`: the package, containing shared config, Unicode-safe image I/O, the dataset index, segmentation (`segment.py`), rubber-sheet normalization (`normalize.py`), iris-code encoding (`encode.py`), the template pipeline (`pipeline.py`), template matching (`match.py`), the evaluation harness (`evaluate.py`), the enrollment database with 1:N identification (`database.py`) and the live camera pipeline (`camera.py`).
 - The original prototype scripts were removed in S4. `git checkout prototype` shows them.
 - `tests/`: the pytest suite.

@@ -41,6 +41,7 @@ class Segmentation:
     reason: str = ""
     valid_fraction: float = 0.0
     lids: dict = field(default_factory=dict)  # eyelid curves y(x) as polynomial coefficients
+    pupil_assumed: bool = False  # seeded mode only: no pupil edge found, pupil set concentric
 
 
 def _odd(n: float) -> int:
@@ -113,14 +114,22 @@ def _circle_search(img, cx0, cy0, window, r_lo, r_hi, sectors, sigma, step=1.0, 
     return best
 
 
-def find_pupil(img: np.ndarray):
-    """Coarse pupil from the darkest roughly-round blob, then refined. Returns (x, y, r) or None."""
+def find_pupil(img: np.ndarray, within: np.ndarray | None = None, r_range=None):
+    """Coarse pupil from the darkest roughly-round blob, then refined. Returns (x, y, r) or None.
+
+    `within` (bool mask) limits the search to a region, e.g. the seeded iris disk;
+    `r_range` overrides the radius range in pixels.
+    """
     base = min(img.shape)
-    r_min, r_max = PUPIL_R[0] * base, PUPIL_R[1] * base
-    lo, mid = float(np.percentile(img, 0.5)), float(np.median(img))
+    r_min, r_max = r_range if r_range is not None else (PUPIL_R[0] * base, PUPIL_R[1] * base)
+    vals = img[within] if within is not None else img
+    lo, mid = float(np.percentile(vals, 0.5)), float(np.median(vals))
     candidates = []
     for f in (0.08, 0.12, 0.17, 0.23, 0.30, 0.38, 0.46):
-        dark = (img <= lo + f * (mid - lo)).astype(np.uint8)
+        dark = img <= lo + f * (mid - lo)
+        if within is not None:
+            dark &= within
+        dark = dark.astype(np.uint8)
         k = _odd(0.02 * base)  # drop thin eyelashes
         dark = cv2.morphologyEx(dark, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
         contours, _ = cv2.findContours(dark, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
@@ -193,6 +202,30 @@ def find_iris(img: np.ndarray, pupil):
     return None
 
 
+def find_iris_seeded(img: np.ndarray, seed):
+    """Iris boundary near a seed circle (x, y, r), e.g. from face landmarks.
+
+    The radius is searched within +-15% of the seed and the center within 15% of it
+    (landmark iris circles are close; a wider range lets the search jump to the skin edge).
+    Returns (x, y, r, jump, at_limit) or None.
+    """
+    base = min(img.shape)
+    sx, sy, sr = seed
+    r_lo = max(0.85 * sr, 0.15 * base)
+    r_hi = min(1.15 * sr, 0.6 * base)
+    if r_hi <= r_lo + 2:
+        return None
+    deg = np.deg2rad
+    sectors = [np.linspace(deg(-15), deg(30), 24), np.linspace(deg(150), deg(195), 24)]
+    sigma = max(1.0, 0.01 * base)
+    window = max(2.0, 0.15 * sr)
+    step = max(1.0, window / 4)
+    cx, cy, r, _ = _circle_search(img, sx, sy, window, r_lo, r_hi, sectors, sigma, step, inner=0.6)
+    cx, cy, r, jump = _circle_search(img, cx, cy, step, max(r_lo, r - 3 * step),
+                                     min(r_hi, r + 3 * step), sectors, sigma, inner=0.6)
+    return cx, cy, r, jump, r <= r_lo + 1 or r >= r_hi - 1
+
+
 def _lid_boundary(occl, ix, iy, ir, y_start, upper, run):
     """Eyelid curve from a per-column scan.
 
@@ -230,8 +263,11 @@ def _lid_boundary(occl, ix, iy, ir, y_start, upper, run):
     return coef
 
 
-def noise_mask(img: np.ndarray, raw: np.ndarray, refl: np.ndarray, pupil, iris):
-    """Usable iris pixels: annulus minus reflections, eyelids and eyelashes."""
+def noise_mask(img: np.ndarray, raw: np.ndarray, refl: np.ndarray, pupil, iris, pupil_assumed: bool = False):
+    """Usable iris pixels: annulus minus reflections, eyelids and eyelashes.
+
+    With an assumed pupil the pupil disk is iris-coloured, so the darkest 1% of the
+    image stands in for the pupil grey level."""
     h, w = img.shape
     base = min(h, w)
     px, py, pr = pupil
@@ -240,7 +276,8 @@ def noise_mask(img: np.ndarray, raw: np.ndarray, refl: np.ndarray, pupil, iris):
     annulus = (((xx - ix) ** 2 + (yy - iy) ** 2) <= ir * ir) & (((xx - px) ** 2 + (yy - py) ** 2) > (pr * 1.05) ** 2)
     mask = annulus & ~refl
 
-    pupil_level = float(np.median(img[((xx - px) ** 2 + (yy - py) ** 2) <= (0.7 * pr) ** 2]))
+    pupil_level = (float(np.percentile(img, 1)) if pupil_assumed
+                   else float(np.median(img[((xx - px) ** 2 + (yy - py) ** 2) <= (0.7 * pr) ** 2])))
     lower_band = annulus & (yy > py) & ~refl  # least occluded part of the iris
     iris_level = float(np.median(img[lower_band])) if lower_band.any() else float(np.median(img[annulus]))
     hi = float(np.percentile(img, 99))
@@ -263,7 +300,18 @@ def noise_mask(img: np.ndarray, raw: np.ndarray, refl: np.ndarray, pupil, iris):
     return mask, lids
 
 
-def segment(gray: np.ndarray) -> Segmentation:
+ASSUMED_RATIO = 0.4  # seeded mode: pupil/iris ratio used when no pupil edge is visible
+
+
+def segment(gray: np.ndarray, seed=None) -> Segmentation:
+    """Segment an eye image.
+
+    Without a seed (CASIA), the pupil is found first and the iris around it. With a
+    seed circle (x, y, r) for the iris, e.g. from face landmarks on a webcam crop, the
+    iris is searched near the seed first and the pupil inside it; when the pupil edge
+    is invisible (dark iris in visible light) the pupil is assumed concentric with
+    radius ASSUMED_RATIO * r and `pupil_assumed` is set.
+    """
     if gray is None or gray.ndim != 2 or min(gray.shape) < 32:
         return Segmentation(None, None, None, False, "bad_image")
     if float(gray.std()) < 5:
@@ -277,13 +325,26 @@ def segment(gray: np.ndarray) -> Segmentation:
     # but keeps the large dark pupil intact
     k = _odd(0.06 * base)
     raw = cv2.medianBlur(gray, _odd(0.012 * base)).astype(np.float32)  # inpainting leaves a ghost ring
-    pupil = find_pupil(cv2.morphologyEx(raw, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))))
-    if pupil is None:
-        return Segmentation(None, None, None, False, "no_pupil")
-    res = find_iris(img, pupil)
-    if res is None:
-        return Segmentation(pupil, None, None, False, "no_iris")
-    ix, iy, ir, jump, at_limit = res
+    opened = cv2.morphologyEx(raw, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    assumed = False
+    if seed is None:
+        pupil = find_pupil(opened)
+        if pupil is None:
+            return Segmentation(None, None, None, False, "no_pupil")
+        res = find_iris(img, pupil)
+        if res is None:
+            return Segmentation(pupil, None, None, False, "no_iris")
+        ix, iy, ir, jump, at_limit = res
+    else:
+        res = find_iris_seeded(img, seed)
+        if res is None:
+            return Segmentation(None, None, None, False, "no_iris")
+        ix, iy, ir, jump, at_limit = res
+        yy, xx = np.mgrid[: gray.shape[0], : gray.shape[1]]
+        disk = (xx - ix) ** 2 + (yy - iy) ** 2 <= (0.8 * ir) ** 2
+        pupil = find_pupil(opened, within=disk, r_range=(RATIO[0] * ir, 0.65 * ir))
+        if pupil is None or np.hypot(ix - pupil[0], iy - pupil[1]) + pupil[2] > ir * 0.95:
+            pupil, assumed = (ix, iy, ASSUMED_RATIO * ir), True
     iris = (ix, iy, ir)
     grey_range = float(np.percentile(img, 99) - np.percentile(img, 1)) or 1.0
 
@@ -299,11 +360,11 @@ def segment(gray: np.ndarray) -> Segmentation:
     if not RATIO[0] <= pupil[2] / ir <= RATIO[1]:
         return fail("bad_ratio")
 
-    mask, lids = noise_mask(img, gray.astype(np.float32), refl, pupil, iris)
+    mask, lids = noise_mask(img, gray.astype(np.float32), refl, pupil, iris, assumed)
     frac = float(mask.sum() / (np.pi * (ir * ir - pupil[2] ** 2)))
     if frac < MIN_VALID_FRACTION:
-        return Segmentation(pupil, iris, mask, False, "occluded", frac, lids)
-    return Segmentation(pupil, iris, mask, True, "", frac, lids)
+        return Segmentation(pupil, iris, mask, False, "occluded", frac, lids, assumed)
+    return Segmentation(pupil, iris, mask, True, "", frac, lids, assumed)
 
 
 def draw_overlay(gray: np.ndarray, seg: Segmentation) -> np.ndarray:
