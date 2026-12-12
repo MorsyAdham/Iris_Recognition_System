@@ -12,10 +12,6 @@ results/
 db/
 captures/
 
-# Local tooling
-CLAUDE.md
-.claude/
-
 # OS
 Thumbs.db
 desktop.ini
