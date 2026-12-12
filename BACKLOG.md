@@ -17,18 +17,6 @@ Run every command from the repo root with `.venv\Scripts\python`.
 
 ---
 
-## S2. Matching + evaluation harness (baseline)
-**Goal:** get an accuracy number before changing anything, so every later step can be measured against it.
-- `iris/match.py`: fractional Hamming distance with masks, minimized over circular column shifts (±N). Also a plain distance for the legacy float vectors.
-- `iris/evaluate.py`:
-  - genuine pairs = same `identity` (subject + eye); impostor pairs = all other pairs, sampled if there are too many;
-  - outputs EER, FRR@FAR=0.1%/1%, d′ and rank-1 accuracy (first image of each identity as gallery, the rest as probes);
-  - saves the histogram and ROC to `results/eval/<run-name>/`, plus `metrics.json`.
-- Baseline run on the existing legacy 8-dimensional features (`results/features`).
-- Tests: HD(a, a) = 0; HD(random, random) ≈ 0.5; a shifted code matches with a shift.
-
-**Accept:** `python -m iris.evaluate --features legacy` writes `metrics.json` with a baseline EER, and `pytest -q` passes.
-
 ## S3. Segmentation rewrite (the core identification fix, part 1)
 **Goal:** find the real pupil and iris boundaries and mask out noise. Store the results as data, not as drawings.
 - `iris/segment.py`:

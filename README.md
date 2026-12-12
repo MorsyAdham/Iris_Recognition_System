@@ -31,8 +31,20 @@ Place the CASIA-Iris-Interval dataset at `data/CASIA-Iris-Interval/<subject>/<L|
 .venv\Scripts\python -m pytest -q
 ```
 
+## Evaluation
+
+```
+.venv\Scripts\python -m iris.evaluate --features legacy
+```
+
+Writes `metrics.json` (EER, FRR at FAR 0.1% and 1%, d′, rank-1), a score histogram and a ROC curve to `results/eval/<run-name>/`. Genuine pairs share an identity (subject + eye); impostor pairs are sampled up to `--max-impostors`.
+
+| Features | EER | FRR@FAR=1% | d′ | Rank-1 |
+|---|---|---|---|---|
+| legacy 8-dim Gabor (baseline) | 15.6% | 54.0% | 1.85 | 26.5% |
+
 ## Layout
 
-- `iris/`: the package, containing shared config, Unicode-safe image I/O and the dataset index.
+- `iris/`: the package, containing shared config, Unicode-safe image I/O, the dataset index, template matching (`match.py`) and the evaluation harness (`evaluate.py`).
 - `preprocessing/`, `segmentation/`, `feature_extraction/`: the original prototype stage scripts. These are being replaced by `iris/` modules (see the backlog).
 - `tests/`: the pytest suite.
