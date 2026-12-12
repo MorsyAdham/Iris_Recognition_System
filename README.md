@@ -31,6 +31,14 @@ Place the CASIA-Iris-Interval dataset at `data/CASIA-Iris-Interval/<subject>/<L|
 .venv\Scripts\python -m pytest -q
 ```
 
+## Segmentation
+
+```
+.venv\Scripts\python -m iris.segment [--debug 30] [--limit N]
+```
+
+Finds the pupil and iris circles and a noise mask (reflections, eyelids, eyelashes) for every CASIA image. Writes `results/segmentation/index.csv` (circles, ok flag, failure reason, usable-mask fraction), plus debug overlays to `results/debug/random/` (a seeded sample) and `results/debug/failed/`. From code: `iris.segment.segment(gray) -> Segmentation(pupil, iris, mask, ok, reason)`.
+
 ## Evaluation
 
 ```
@@ -45,6 +53,6 @@ Writes `metrics.json` (EER, FRR at FAR 0.1% and 1%, d′, rank-1), a score histo
 
 ## Layout
 
-- `iris/`: the package, containing shared config, Unicode-safe image I/O, the dataset index, template matching (`match.py`) and the evaluation harness (`evaluate.py`).
+- `iris/`: the package, containing shared config, Unicode-safe image I/O, the dataset index, segmentation (`segment.py`), template matching (`match.py`) and the evaluation harness (`evaluate.py`).
 - `preprocessing/`, `segmentation/`, `feature_extraction/`: the original prototype stage scripts. These are being replaced by `iris/` modules (see the backlog).
 - `tests/`: the pytest suite.

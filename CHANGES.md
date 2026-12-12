@@ -63,3 +63,23 @@ Each entry uses the same fields:
   | 15.6% | 54.0% | 81.4% | 1.85 | 26.5% |
 
   This confirms defect [4]: the features carry little identity.
+
+## S3. Segmentation rewrite
+- **Wrong:**
+  - [3] Hough with a 15–70 px radius found the pupil, never the iris/sclera boundary.
+  - [2] The circles were only drawn into JPEGs, which the next stage then read as image data.
+  - [5] Failed images were counted as processed.
+  - [6] There was no handling of reflections, eyelids or eyelashes.
+  - [7] Every stage re-encoded the image as JPEG.
+  - [9] Hard-coded, untuned parameters.
+- **Fix:** a real segmenter that returns circles and a noise mask as data, with an ok flag and a failure reason.
+- **How:**
+  - Reflections: small, compact, very bright spots (white top-hat), dilated and inpainted.
+  - Pupil: a grey opening erases the LED ring, then the largest round dark blob (distance transform) gives the coarse circle, refined by an integro-differential search.
+  - Iris: integro-differential search near the pupil over the left and right lower sectors only (the upper arc is under the eyelid). Each side is scored separately so a shadow on one side cannot cancel the edge on the other; the innermost strong peak wins, and the search is repeated inside if the band just inside the circle is already sclera-bright.
+  - Mask: iris annulus minus reflections, eyelids (scan each column from the pupil outwards to the first run of lash-dark or skin-bright pixels, then fit a robust parabola) and dark eyelash pixels.
+  - Sizes are fractions of the image size and thresholds are percentiles, so the same code runs on webcam eye crops.
+  - Results go to `results/segmentation/index.csv`; overlays are optional PNG debug output in `results/debug/`, kept apart from the data.
+- **Where:** `iris/segment.py`, `tests/test_segment.py`, `README.md`.
+- **Why:** the iris region has to be found and cleaned before any template can carry identity ([4] is fixed in S4 on top of this).
+- **Result:** 2639/2639 CASIA images segment ok. Iris radius 85–122 px (median 106), the expected range, where the prototype's circles had a median of about 45 px (the pupil). 30 random overlays reviewed by eye: all correct.

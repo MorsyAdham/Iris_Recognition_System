@@ -18,18 +18,6 @@ Run every command from the repo root with `.venv\Scripts\python`.
 
 ---
 
-## S3. Segmentation rewrite (the core identification fix, part 1)
-**Goal:** find the real pupil and iris boundaries and mask out noise. Store the results as data, not as drawings.
-- `iris/segment.py`:
-  - fill the specular reflections (bright threshold + `cv2.inpaint`);
-  - find the pupil (dark threshold / Hough, r ≈ 20–70 px on CASIA);
-  - find the iris boundary (integro-differential operator or Hough on vertical edges, r ≈ 1.5–4× pupil, center near the pupil);
-  - build a noise mask for eyelids, eyelashes and reflections.
-- Returns `Segmentation(pupil=(x, y, r), iris=(x, y, r), mask, ok, reason)`. Parameters scale with image size, so the same code works on webcam eye crops later.
-- Runs over CASIA, saves `results/segmentation/index.csv` with circles and the ok flag, and writes optional debug overlays to `results/debug/`.
-
-**Accept:** segmentation succeeds on ≥ 95% of CASIA images; 30 random debug overlays reviewed by eye with the iris circle on the iris/sclera boundary; tests pass.
-
 ## S4. Normalization + iris code (the core identification fix, part 2)
 **Goal:** a real iris template.
 - `iris/normalize.py`: Daugman rubber sheet producing a 64×512 polar strip, with the mask unwrapped the same way.
