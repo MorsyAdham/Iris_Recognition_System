@@ -243,6 +243,7 @@ def test_record_analyse_and_enroll_session(setup, tmp_path):
     engine._job_thread.join(timeout=60)
     job = engine.state()["job"]
     assert job["status"] == "done", job
+    assert not engine.state()["calibrated"]             # one person recorded
     listed = client.get("/api/sessions").json()["sessions"]
     assert listed[0]["id"] == sid and listed[0]["frames"] >= 10 and listed[0]["analyzed"]
     label, stamp = sid.split("/")
@@ -252,6 +253,14 @@ def test_record_analyse_and_enroll_session(setup, tmp_path):
     assert client.get(f"/api/sessions/{label}/{stamp}/img/{img}").content[:2] == b"\xff\xd8"
     assert client.get(f"/api/sessions/{label}/{stamp}/img/..%2Fx.jpg").status_code == 404
     assert client.get("/api/sessions/ann/..%2F..%2Fdb/analysis").status_code == 404
+    assert a["calibrated"] is False
+    other = tmp_path / "rec" / "bob" / "20260101-000000"         # a second person's session
+    other.mkdir(parents=True)
+    for f in (engine.rec_root / sid).glob("0000.*"):
+        (other / f.name).write_bytes(f.read_bytes())
+    engine.start_analysis(sid)
+    engine._job_thread.join(timeout=60)
+    assert client.get(f"/api/sessions/{label}/{stamp}/analysis").json()["calibrated"] is True
     r = client.post(f"/api/sessions/{label}/{stamp}/enroll", json={"name": "Ann"})
     assert r.status_code == 200 and r.json()["raw"] == 10
     assert [u["name"] for u in client.get("/api/users").json()] == ["Ann"]

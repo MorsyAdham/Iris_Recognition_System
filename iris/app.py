@@ -254,6 +254,7 @@ class Engine:
         self.job: dict | None = None              # published: recording or analysis progress
         self._job_thread: threading.Thread | None = None
         self.analysis_matchers = M.NAMES          # matchers a session analysis runs (tests drop "face")
+        self.calibrated = sess.calibrated(self.rec_root)
 
     # ------------------------------------------------------------ lifecycle
 
@@ -423,7 +424,9 @@ class Engine:
     def _vote_matcher(self, pipeline, st, frame: np.ndarray) -> None:
         """Identify one frame with the eye-region or face matcher and add it to the vote."""
         m = M.get(self.settings.matcher)
-        probe = m.extract(frame, st.landmarks)
+        # the same face-box crop as registration and recorded sessions (and YuNet then runs on the crop)
+        x0, y0, x1, y1 = rec.face_box(st.landmarks, frame.shape)
+        probe = m.extract(frame[y0:y1, x0:x1], st.landmarks - np.array([x0, y0], np.float32))
         if not probe:
             return
         with self.db_lock:
@@ -444,6 +447,7 @@ class Engine:
         if done:
             self.recording = None
             if r["saved"]:
+                self.calibrated = sess.calibrated(self.rec_root)
                 self._start_job("analyze", r["session"])
             else:
                 with self.lock:
@@ -573,6 +577,7 @@ class Engine:
                 "threshold": self.settings.active_threshold,
                 "matcher": M.describe(self.settings.matcher),
                 "job": dict(self.job) if self.job else None,
+                "calibrated": self.calibrated,
             }
 
     def touch(self) -> None:

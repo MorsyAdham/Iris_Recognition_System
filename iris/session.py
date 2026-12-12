@@ -58,6 +58,11 @@ def label_of(folder: Path) -> str:
     return Path(folder).parent.name
 
 
+def calibrated(root: Path = REC_DIR) -> bool:
+    """Thresholds count as calibrated once sessions of at least two different people exist."""
+    return len({label_of(f) for f in find_sessions(root)}) >= 2
+
+
 def load(folder: Path) -> list[Frame]:
     frames = []
     for npz in sorted(Path(folder).glob("[0-9][0-9][0-9][0-9].npz")):
@@ -77,7 +82,7 @@ def extract(folder: Path, matcher: M.Matcher, frames: list[Frame] | None = None,
     if cache and path.exists():
         with open(path, "rb") as fh:
             data = pickle.load(fh)
-        if data.get("stems") == stems:
+        if data.get("stems") == stems and data.get("version") == matcher.version:
             return data["feats"]
     feats = []
     for f in frames:
@@ -88,7 +93,7 @@ def extract(folder: Path, matcher: M.Matcher, frames: list[Frame] | None = None,
     if cache:
         path.parent.mkdir(exist_ok=True)
         with open(path, "wb") as fh:
-            pickle.dump({"stems": stems, "feats": feats}, fh)
+            pickle.dump({"stems": stems, "version": matcher.version, "feats": feats}, fh)
     return feats
 
 
@@ -243,7 +248,7 @@ def analyze(folder: Path, db, thresholds: dict[str, float], names=M.NAMES, votes
     users = {u.id: u.name for u in db.users}
     rep = {"session": f"{label_of(folder)}/{folder.name}", "frames": len(frames),
            "seconds": round(frames[-1].t - frames[0].t, 1) if frames else 0.0,
-           "users": users, "calibrated": False, "matchers": {}}
+           "users": users, "calibrated": calibrated(folder.parent.parent), "matchers": {}}
     for step, name in enumerate(names):
         if progress:
             progress(f"{name}: features", step / (len(names) + 1))

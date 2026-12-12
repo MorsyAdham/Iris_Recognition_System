@@ -346,9 +346,11 @@ function renderResult(s) {
     const pct = Math.round(r.confidence * 100);
     $("#ring-fg").style.strokeDashoffset = (169.6 * (1 - r.confidence)).toFixed(1);
     setText($("#conf-value"), `${pct}%`);
+    $$(".calib").forEach((el) => { el.hidden = !!s.calibrated; });
     setHTML($("#known-detail"), `Distance <b>${fmt(r.distance, 3)}</b> ≤ ${fmt(r.threshold)}${eyes ? `<br>${eyes}` : ""}`);
   } else {
     show("result-unknown");
+    $$(".calib").forEach((el) => { el.hidden = !!s.calibrated; });
     setHTML($("#unknown-detail"), s.users === 0
       ? "No one is registered yet."
       : r.candidate
@@ -674,7 +676,7 @@ function renderReport(id, a) {
       }).join("")}${s.face ? `<div class="eye-set"><figure>${img(s.face)}<figcaption>face, aligned</figcaption></figure></div>` : ""}</div></div>`).join("");
   $("#report").innerHTML = `<div class="rep-head">
       <div><h2>${escapeHtml(a.session)}</h2>
-      <p class="note">${a.frames} frames over ${a.seconds} s · compared with ${Object.keys(a.users).length} registered users · <span class="pill warn">uncalibrated</span></p></div>
+      <p class="note">${a.frames} frames over ${a.seconds} s · compared with ${Object.keys(a.users).length} registered users ${a.calibrated ? "" : `· <span class="pill warn" title="thresholds are fitted once sessions of two different people exist">uncalibrated</span>`}</p></div>
       <div class="rep-actions">
         <button class="btn" type="button" data-act="analyze">Analyse again</button>
         <form class="enroll-form" id="enroll-form"><input id="enroll-name" type="text" maxlength="60" placeholder="Name" required aria-label="Name for enrolling this session">

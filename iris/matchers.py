@@ -46,6 +46,7 @@ FIVE_POINTS = ((468,), (473,), (1,), (61,), (291,))
 class Matcher:
     name = ""
     title = ""
+    version = "1"      # bump when the features change: cached session features are then recomputed
     default_threshold = 0.5
     threshold_range = (0.0, 1.0)     # allowed in the settings
     chart_range = (0.0, 1.0)         # y axis of the live distance chart
@@ -65,6 +66,7 @@ class Matcher:
 
 class IrisMatcher(Matcher):
     name, title = "iris", "Iris code"
+    version = "1-gate-red"
     default_threshold = 0.40
     threshold_range = (0.20, 0.50)
     chart_range = (0.15, 0.55)
@@ -93,6 +95,7 @@ class IrisMatcher(Matcher):
 
 class EyeRegionMatcher(Matcher):
     name, title = "eye", "Eye region"
+    version = "1-lbp-hog-masked"
     default_threshold = 0.25
     threshold_range = (0.01, 0.60)
     chart_range = (0.0, 0.5)
@@ -116,6 +119,7 @@ def _fetch(url: str, path: Path) -> Path:
 
 class FaceMatcher(Matcher):
     name, title = "face", "Face (SFace)"
+    version = "1-sface-2021dec"
     default_threshold = 0.60
     threshold_range = (0.05, 0.95)
     chart_range = (0.0, 1.0)
