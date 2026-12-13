@@ -213,18 +213,22 @@ def ensure_model(path: Path = MODEL_PATH) -> Path:
 
 
 class FaceTracker:
-    """MediaPipe Face Landmarker in video mode. detect() returns (478, 2) pixel coordinates or None."""
+    """MediaPipe Face Landmarker. detect() returns (478, 2) pixel coordinates or None.
 
-    def __init__(self, model_path: Path | None = None):
+    video=True (the camera) tracks the face from frame to frame; video=False detects
+    afresh in every image (uploaded photos, which are unrelated to each other)."""
+
+    def __init__(self, model_path: Path | None = None, video: bool = True):
         import mediapipe as mp
         from mediapipe.tasks.python import BaseOptions, vision
 
         self._mp = mp
         options = vision.FaceLandmarkerOptions(
             base_options=BaseOptions(model_asset_path=str(ensure_model(model_path or MODEL_PATH))),
-            running_mode=vision.RunningMode.VIDEO, num_faces=1,
+            running_mode=vision.RunningMode.VIDEO if video else vision.RunningMode.IMAGE, num_faces=1,
             min_face_detection_confidence=0.5, min_tracking_confidence=0.5)
         self._landmarker = vision.FaceLandmarker.create_from_options(options)
+        self._video = video
         self._last_ms = -1
 
     def detect(self, frame_bgr: np.ndarray) -> np.ndarray | None:
@@ -233,9 +237,12 @@ class FaceTracker:
         small = cv2.resize(frame_bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else frame_bgr
         rgb = cv2.cvtColor(small, cv2.COLOR_BGR2RGB)
         image = self._mp.Image(image_format=self._mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb))
-        ms = max(self._last_ms + 1, int(time.monotonic() * 1000))
-        self._last_ms = ms
-        result = self._landmarker.detect_for_video(image, ms)
+        if self._video:
+            ms = max(self._last_ms + 1, int(time.monotonic() * 1000))
+            self._last_ms = ms
+            result = self._landmarker.detect_for_video(image, ms)
+        else:
+            result = self._landmarker.detect(image)
         if not result.face_landmarks or len(result.face_landmarks[0]) < 478:
             return None
         return np.array([(p.x * w, p.y * h) for p in result.face_landmarks[0]], dtype=np.float32)

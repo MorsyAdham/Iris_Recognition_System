@@ -28,6 +28,8 @@ Run every command from the repo root with `.venv\Scripts\python`.
 - Settings: the number of shots per eye for registration, above the current fixed 5 (with the minimum of 3 kept), and the number of raw shots.
 - The upload size and type limits are shown beside the field. Works without a camera.
 
+**Status (2026-12-13):** built and tested; the file checks pass with the face matcher (see CHANGES.md). Open: the live-camera check of an upload-registered user, and the eye-region matcher's false accept of a stranger at its uncalibrated 0.25.
+
 **Accept:** a person registered from uploaded photos, and one registered from an uploaded video, are each identified from a different uploaded photo, from a different video and from the live camera. An uploaded photo of an unregistered person gives Not registered. The shot count from Settings is used by live and upload registration. Tests cover the upload endpoints without a camera.
 
 ## S7a. Webcam matchers + analysis page (inserted before S7's live check)

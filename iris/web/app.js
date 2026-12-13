@@ -48,7 +48,7 @@ function route() {
     if (a.dataset.view === view) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   });
-  setVideo(view === "live" && lastState && lastState.status === "running");
+  setVideo(view === "live" && !uploadMode && lastState && lastState.status === "running");
   if (view === "users") loadUsers();
   if (view === "settings") loadSettings();
   if (view === "analysis") loadSessions();
@@ -108,7 +108,7 @@ function renderStatus(s) {
     setText($("#stage-empty-title"), title);
     setText($("#stage-empty-text"), text);
   }
-  if (view === "live") setVideo(showVideo);
+  if (view === "live") setVideo(showVideo && !uploadMode);
 }
 
 // guidance: a new message must persist HINT_HOLD_MS before it replaces the old one
@@ -395,11 +395,14 @@ function renderRegister(s) {
 let lastSlow = 0;
 async function poll() {
   try {
-    const s = await api("/api/state");
+    // upload mode does not touch the engine: the camera is released while it is open
+    const s = await api(view === "live" && uploadMode ? "/api/state?touch=0" : "/api/state");
     lastState = s;
     renderStatus(s);
     if (view === "analysis") renderJob(s.job);
-    if (view === "live") {
+    if (view === "live" && uploadMode) {
+      setHTML($("#status-line"), `Camera off · <b>${s.users}</b> registered · ${escapeHtml(s.matcher.title)} threshold <b>${fmt(s.threshold)}</b>`);
+    } else if (view === "live") {
       renderGuide(s);
       renderResult(s);
       if (Date.now() - lastSlow >= GATE_MS) {
@@ -519,6 +522,11 @@ async function loadSettings() {
   $("#set-matcher").value = s.matcher;
   showMatcherThreshold(s.matcher);
   $("#cam-current").textContent = s.camera_in_use === null ? "In use: none" : `In use: camera ${s.camera_in_use}`;
+  for (const [id, value, [lo, hi]] of [["enroll", s.enroll_shots, s.enroll_range], ["raw", s.raw_shots, s.raw_range]]) {
+    const input = $(`#set-${id}`);
+    input.min = lo; input.max = hi; input.value = value;
+    $(`#${id}-range`).textContent = `Between ${lo} and ${hi}.`;
+  }
 }
 $("#set-matcher").addEventListener("change", () => showMatcherThreshold($("#set-matcher").value));
 $("#settings-form").addEventListener("submit", async (ev) => {
@@ -530,7 +538,8 @@ $("#settings-form").addEventListener("submit", async (ev) => {
     await api("/api/settings", {
       method: "POST",
       body: JSON.stringify({ camera: camera === "" ? null : Number(camera), threshold: Number($("#set-threshold").value),
-        matcher: $("#set-matcher").value }),
+        matcher: $("#set-matcher").value, enroll_shots: Number($("#set-enroll").value),
+        raw_shots: Number($("#set-raw").value) }),
     });
     ok.hidden = false;
     setTimeout(() => { ok.hidden = true; }, 2500);
@@ -791,5 +800,212 @@ function renderJob(job) {
   }
 }
 
+// ------------------------------------------------------------ upload mode
+// Photos and videos instead of the camera: each file is analysed on the server like camera
+// frames and shown as a card. Register mode pools the files' shots into one new user.
+let uploadMode = localStorage.getItem("iris-mode") === "upload";
+let upTask = "identify", upLimits = null, upItems = [], upBusy = false;
+
+function setMode(mode) {
+  uploadMode = mode === "upload";
+  localStorage.setItem("iris-mode", mode);
+  $$(".seg-btn[data-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
+  $("#live-body").hidden = uploadMode;
+  $("#upload-body").hidden = !uploadMode;
+  setText($("#live-title"), uploadMode ? "Identify from files" : "Live identification");
+  setVideo(!uploadMode && view === "live" && lastState && lastState.status === "running");
+  if (uploadMode) loadUploadLimits();
+}
+$$(".seg-btn[data-mode]").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
+
+function setTask(task) {
+  upTask = task;
+  $$(".seg-btn[data-task]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.task === task)));
+  setText($("#up-task-note"), task === "identify"
+    ? "Each file is identified on its own. A video is decided by the same vote as the camera."
+    : "All the files below are pooled into one new user: pick several photos of one person, or a video.");
+  renderUploads();
+}
+$$(".seg-btn[data-task]").forEach((b) => b.addEventListener("click", () => setTask(b.dataset.task)));
+
+async function loadUploadLimits() {
+  upLimits = await api("/api/upload/limits");
+  const l = upLimits, ext = (xs) => xs.map((x) => x.slice(1).toUpperCase()).join(", ");
+  $("#up-files").accept = [...l.photo_types, ...l.video_types].join(",");
+  setText($("#up-limits"), `Photos: ${ext(l.photo_types)}, up to ${l.max_photo_mb} MB each. `
+    + `Videos: ${ext(l.video_types)}, up to ${l.max_video_mb} MB; ${l.video_rate} frames a second are used, `
+    + `at most ${l.video_max_frames} per video. Registration keeps up to ${l.enroll_shots} iris shots per eye `
+    + `and ${l.raw_shots} face shots (Settings).`);
+  renderUploads();
+}
+
+function fileProblem(file) {
+  if (!upLimits) return null;
+  const ext = `.${file.name.split(".").pop().toLowerCase()}`;
+  const photo = upLimits.photo_types.includes(ext), vid = upLimits.video_types.includes(ext);
+  if (!photo && !vid) return `${ext.toUpperCase().slice(1)} is not a supported type`;
+  const mb = photo ? upLimits.max_photo_mb : upLimits.max_video_mb;
+  if (file.size > mb * 1048576) return `${(file.size / 1048576).toFixed(1)} MB is over the ${mb} MB limit`;
+  return null;
+}
+
+async function handleFiles(files) {
+  if (upBusy || !files.length) return;
+  if (!upLimits) await loadUploadLimits();
+  upBusy = true;
+  $("#up-error").hidden = true;
+  const list = [...files];
+  for (let i = 0; i < list.length; i++) {
+    const f = list[i];
+    setText($("#up-progress"), `Analysing ${i + 1} of ${list.length}: ${f.name}`);
+    const problem = fileProblem(f);
+    if (problem) { upItems.unshift({ error: problem, file: f.name }); renderUploads(); continue; }
+    try {
+      const res = await fetch(`/api/upload?filename=${encodeURIComponent(f.name)}`,
+        { method: "POST", body: f, headers: { "Content-Type": "application/octet-stream" } });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) throw new Error((body && body.detail) || `${res.status} ${res.statusText}`);
+      upItems.unshift(body);
+    } catch (err) {
+      upItems.unshift({ error: err.message, file: f.name });
+    }
+    renderUploads();
+  }
+  setText($("#up-progress"), "");
+  upBusy = false;
+  $("#up-files").value = "";
+}
+$("#up-files").addEventListener("change", (ev) => handleFiles(ev.target.files));
+const drop = $("#drop");
+["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (ev) => { ev.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (ev) => { ev.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", (ev) => handleFiles(ev.dataTransfer.files));
+$("#up-clear").addEventListener("click", () => { upItems = []; renderUploads(); });
+
+const reasonsText = (rs) => rs.map((r) => (r === "no_face" ? "No face found" : failLabel(r))).join(", ");
+
+function upAnswer(r) {
+  const res = r.result;
+  if (upTask === "register") {
+    const m = r.material;
+    const parts = [`left ${m.L}`, `right ${m.R}`].join(", ");
+    const nothing = !m.L && !m.R && !m.raw;
+    return `<p class="result-label">Material for registration</p>
+      <p class="result-name${nothing ? " muted-name" : ""}">${nothing ? "Nothing usable" : `${m.L + m.R} iris, ${m.raw} face`}</p>
+      <p class="result-sub">Iris shots ${parts}; face shots ${m.raw}.</p>`;
+  }
+  const calib = r.calibrated ? "" : ' <span class="pill warn">uncalibrated</span>';
+  if (!res) {
+    const f = r.frame_list;
+    let why;
+    if (r.kind === "photo") why = f[0].reasons.length ? reasonsText(f[0].reasons) : "No matcher could read this photo";
+    else {
+      const v = r.matchers[r.matcher];
+      why = v && v.usable ? `${v.usable} usable frames, but never 3 in a row that agree`
+        : `No usable frame: ${reasonsText([...new Set(f.flatMap((x) => x.reasons))]) || "none passed"}`;
+    }
+    return `<p class="result-label">Result</p><p class="result-name muted-name">No decision</p><p class="result-sub">${escapeHtml(why)}</p>`;
+  }
+  const votes = r.kind === "video" ? ` · ${res.votes} vote${res.votes === 1 ? "" : "s"}` : "";
+  if (res.known) {
+    const pic = res.has_thumb ? `<img class="who-photo" src="/api/users/${res.user_id}/thumb.jpg" alt="">`
+      : `<div class="who-photo who-initial" aria-hidden="true">${escapeHtml(res.name.slice(0, 1).toUpperCase())}</div>`;
+    return `<p class="result-label">Identified${calib}</p>
+      <div class="who up-who">${pic}<div class="who-text"><p class="result-name">${escapeHtml(res.name)}</p>
+      <p class="result-sub">Distance <b>${fmt(res.distance, 3)}</b> ≤ ${fmt(res.threshold)}${votes} · ${Math.round(res.confidence * 100)}%</p></div></div>`;
+  }
+  return `<p class="result-label">Result${calib}</p><p class="result-name">Not registered</p>
+    <p class="result-sub">${r.users === 0 ? "No one is registered yet." : res.candidate
+      ? `Closest is ${escapeHtml(res.candidate)} at <b>${fmt(res.distance, 3)}</b>; a match needs ≤ ${fmt(res.threshold)}${votes}.`
+      : "No enrolled shot to compare with."}</p>`;
+}
+
+function upEyes(r) {
+  return EYES.filter((e) => r.eyes[e]).map((e) => {
+    const x = r.eyes[e], img = (k) => (x.images.includes(k)
+      ? `<img src="/api/upload/${r.id}/${e}/${k}.jpg" alt="${EYE_NAME[e]} eye ${k}">` : "");
+    const pill = x.good ? '<span class="pill good">Passed</span>'
+      : `<span class="pill bad">${escapeHtml(reasonsText(x.failed) || "Failed")}</span>`;
+    return `<div class="eye-row">
+      <figure class="tile">${img("crop")}<figcaption>${EYE_NAME[e]} eye</figcaption></figure>
+      <figure class="tile">${img("overlay")}<figcaption>Segmentation</figcaption></figure>
+      <div class="eye-meta"><div class="eye-head"><h2>${EYE_NAME[e]} eye</h2>${pill}</div>
+      <div class="strip-box">${x.images.includes("strip") ? `<img class="strip" src="/api/upload/${r.id}/${e}/strip.jpg" alt="${EYE_NAME[e]} iris unwrapped">` : ""}<span>Unwrapped iris</span></div>
+      <p class="eye-time">iris ${fmt(x.scores.iris_px, 0)} px · sharpness ${fmt(x.scores.sharpness, 0)}</p></div></div>`;
+  }).join("") || '<p class="note up-noeyes">No face found, so no eye crops.</p>';
+}
+
+function upMatchers(r) {
+  return Object.entries(r.matchers).map(([n, a]) => {
+    const title = MATCHER_TITLE[n] || n;
+    const ans = !a ? "no reading" : r.kind === "video" && !a.final ? `no decision (${a.usable} usable)`
+      : a.known ? `${escapeHtml(a.name)} ${fmt(a.distance, 3)}` : `not registered${a.distance != null ? ` ${fmt(a.distance, 3)}` : ""}`;
+    return `<li${n === r.matcher ? ' class="active"' : ""}><span>${title}</span><b>${ans}</b></li>`;
+  }).join("");
+}
+
+function upFrames(r) {
+  if (r.kind !== "video") return "";
+  const bad = r.frame_list.map((f, i) => ({ ...f, i })).filter((f) => !f.eyes.L?.good && !f.eyes.R?.good);
+  const list = bad.slice(0, 12).map((f) => `<li>${f.t.toFixed(2)} s: ${escapeHtml(reasonsText(f.reasons) || "segmentation failed")}</li>`).join("");
+  return `<details class="up-frames"><summary>${r.frames - bad.length} of ${r.frames} frames passed the gate for at least one eye</summary>
+    ${bad.length ? `<ul>${list}${bad.length > 12 ? `<li>and ${bad.length - 12} more</li>` : ""}</ul>` : ""}</details>`;
+}
+
+function upCard(r) {
+  if (r.error) {
+    return `<article class="panel up-card up-bad"><div class="panel-head"><h2>${escapeHtml(r.file)}</h2><p>Rejected</p></div>
+      <p class="error up-err">${escapeHtml(r.error)}</p></article>`;
+  }
+  const meta = r.kind === "photo" ? `Photo · ${r.faces ? "face found" : "no face"}`
+    : `Video · ${r.frames} frames over ${r.seconds.toFixed(1)} s · ${r.faces} with a face`;
+  return `<article class="panel up-card"><div class="panel-head"><h2>${escapeHtml(r.file)}</h2><p>${meta}</p></div>
+    <div class="up-body">
+      <img class="up-frame" src="/api/upload/${r.id}/frame/frame.jpg" alt="${r.kind === "video" ? "Frame shown below" : "The photo"}, with the iris circles">
+      <div class="up-answer">${upAnswer(r)}</div>
+      <div class="up-eyes">${upEyes(r)}</div>
+      <ul class="up-matchers">${upMatchers(r)}</ul>
+      ${upFrames(r)}
+    </div></article>`;
+}
+
+function renderUploads() {
+  const ok = upItems.filter((r) => !r.error);
+  $("#up-empty").hidden = upItems.length > 0;
+  $$(".up-card", $("#up-results")).forEach((el) => el.remove());
+  $("#up-results").insertAdjacentHTML("beforeend", upItems.map(upCard).join(""));
+  setText($("#up-count"), upItems.length ? `${upItems.length} file${upItems.length === 1 ? "" : "s"}` : "");
+  $("#up-clear").hidden = !upItems.length;
+  const reg = upTask === "register";
+  $("#up-reg").hidden = !reg;
+  if (!reg || !upLimits) return;
+  const sum = (k) => ok.reduce((a, r) => a + r.material[k], 0);
+  const L = sum("L"), R = sum("R"), raw = sum("raw"), keep = upLimits.enroll_shots, keepRaw = upLimits.raw_shots;
+  const ready = L >= upLimits.min_captures || R >= upLimits.min_captures || raw >= upLimits.min_raw;
+  setText($("#up-reg-note"), ok.length
+    ? `Iris shots: left ${L}, right ${R} (up to ${keep} per eye kept); face shots ${raw} (up to ${keepRaw} kept). `
+      + (ready ? "Enough to save." : `Need ${upLimits.min_captures} of one eye or ${upLimits.min_raw} face shots.`)
+    : "Add photos or a video of the person to register.");
+  $("#up-save").disabled = !ready || !$("#up-name").value.trim();
+}
+$("#up-name").addEventListener("input", renderUploads);
+$("#up-reg-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const err = $("#up-error");
+  err.hidden = true;
+  try {
+    const ids = upItems.filter((r) => !r.error).map((r) => r.id);
+    const user = await api("/api/upload/register", { method: "POST", body: JSON.stringify({ name: $("#up-name").value, ids }) });
+    upItems = [];
+    $("#up-name").value = "";
+    setTask("identify");
+    setText($("#up-progress"), `Saved ${user.name}: ${Object.entries(user.eyes).map(([e, n]) => `${EYE_NAME[e].toLowerCase()} eye ${n}`).join(", ") || "no iris"}, ${user.raw} face shots.`);
+  } catch (e) {
+    err.textContent = e.message;
+    err.hidden = false;
+  }
+});
+
 route();
+setMode(uploadMode ? "upload" : "live");
 poll();

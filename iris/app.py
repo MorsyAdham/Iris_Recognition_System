@@ -18,6 +18,10 @@ subject's anatomical eyes.
 The live decision uses one matcher, chosen in Settings (iris code, eye region or
 face; see iris.matchers). The Analysis page records a session through the running
 camera and scores it with all three matchers in a background thread.
+
+Upload mode (iris.upload) runs uploaded photos and videos through the same steps
+with its own face tracker, so it works without a camera and never touches the
+worker's pipeline. Uploaded files can also be registered as a user.
 """
 from __future__ import annotations
 
@@ -26,7 +30,9 @@ import asyncio
 import json
 import threading
 import time
+import uuid
 import webbrowser
+from collections import OrderedDict
 from collections import deque
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, field
@@ -43,11 +49,13 @@ from . import camera as cam
 from . import matchers as M
 from . import record as rec
 from . import session as sess
+from . import upload as up
 from .config import DB_DIR
 from .database import DEFAULT_THRESHOLD, EYES, MIN_CAPTURES, MIN_RAW, Database
 
 WEB_DIR = Path(__file__).parent / "web"
-ENROLL_TARGET = 5          # shots per eye the guided capture aims for (>= MIN_CAPTURES)
+ENROLL_TARGET = 5          # default shots per eye a registration aims for (>= MIN_CAPTURES; see Settings)
+ENROLL_RANGE = (MIN_CAPTURES, 20)
 ENROLL_SPACING_S = 0.4     # minimum time between two shots of the same eye, so they are not one frame
 PROMPT_COOLDOWN_S = 30.0
 IDLE_RELEASE_S = 10.0     # the camera is released when no page has polled for this long
@@ -58,7 +66,9 @@ VIDEO_WIDTH = 960
 VIDEO_FPS = 25
 JPEG_QUALITY = 82
 THRESHOLD_RANGE = (0.20, 0.50)  # iris code
-RAW_TARGET = 10           # raw shots (face crop + landmarks) a registration collects
+RAW_TARGET = 10           # default raw shots (face crop + landmarks) a registration collects
+RAW_RANGE = (MIN_RAW, up.KEEP_RAW)
+UPLOAD_KEEP = 24          # analysed uploads kept in memory (for their images and for registering)
 RAW_SPACING_S = 0.5
 VOTE_INTERVAL_S = 0.25    # eye-region and face matchers vote at most this often (recordings use 4/s too)
 REC_RATE = 4.0            # frames saved per second while recording a session
@@ -87,6 +97,8 @@ class Settings:
     threshold: float = DEFAULT_THRESHOLD   # iris code threshold
     matcher: str = "iris"              # the matcher that decides live
     thresholds: dict = field(default_factory=dict)   # thresholds of the other matchers
+    enroll_shots: int = ENROLL_TARGET  # iris shots per eye a registration takes (live and upload)
+    raw_shots: int = RAW_TARGET        # raw face shots a registration takes
 
     def threshold_for(self, name: str) -> float:
         if name == "iris":
@@ -102,9 +114,11 @@ class Settings:
         if path.exists():
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
-                s = cls(**{k: v for k, v in data.items() if k in ("camera", "threshold", "matcher", "thresholds")})
+                s = cls(**{k: v for k, v in data.items() if k in ("camera", "threshold", "matcher", "thresholds", "enroll_shots", "raw_shots")})
                 if s.matcher not in M.NAMES:
                     s.matcher = "iris"
+                s.enroll_shots = int(np.clip(s.enroll_shots, *ENROLL_RANGE))
+                s.raw_shots = int(np.clip(s.raw_shots, *RAW_RANGE))
                 return s
             except (ValueError, TypeError):
                 pass
@@ -171,16 +185,18 @@ class Enrollment:
     previews: dict[str, list] = field(default_factory=lambda: {e: [] for e in EYES})  # JPEG per shot
     raw: list = field(default_factory=list)   # (face crop, landmarks) for the eye-region and face matchers
     raw_last: float = 0.0
+    target: int = ENROLL_TARGET               # from Settings
+    raw_target: int = RAW_TARGET
 
     def progress(self) -> dict:
         counts = {e: len(v) for e, v in self.shots.items()}
-        return {"counts": counts, "target": ENROLL_TARGET, "min": MIN_CAPTURES,
-                "raw": len(self.raw), "raw_target": RAW_TARGET,
+        return {"counts": counts, "target": self.target, "min": MIN_CAPTURES,
+                "raw": len(self.raw), "raw_target": self.raw_target,
                 "ready": any(n >= MIN_CAPTURES for n in counts.values()) or len(self.raw) >= MIN_RAW,
-                "complete": all(n >= ENROLL_TARGET for n in counts.values()) and len(self.raw) >= RAW_TARGET}
+                "complete": all(n >= self.target for n in counts.values()) and len(self.raw) >= self.raw_target}
 
     def add_raw(self, shot, now: float) -> bool:
-        if shot is None or len(self.raw) >= RAW_TARGET or now - self.raw_last < RAW_SPACING_S:
+        if shot is None or len(self.raw) >= self.raw_target or now - self.raw_last < RAW_SPACING_S:
             return False
         self.raw.append(shot)
         self.raw_last = now
@@ -189,7 +205,7 @@ class Enrollment:
     def add(self, good: dict[str, cam.EyeCapture], now: float) -> bool:
         took = False
         for e, c in good.items():
-            if len(self.shots[e]) < ENROLL_TARGET and now - self.last[e] >= ENROLL_SPACING_S:
+            if len(self.shots[e]) < self.target and now - self.last[e] >= ENROLL_SPACING_S:
                 self.shots[e].append(c.template)
                 self.previews[e].append(jpeg(cv2.resize(c.crop, (96, 96), interpolation=cv2.INTER_AREA)))
                 self.last[e] = now
@@ -212,7 +228,7 @@ class Engine:
 
     def __init__(self, db_root: Path | str = DB_DIR, camera: int | None = None,
                  open_source=None, make_pipeline=None, rec_root: Path | str = sess.REC_DIR,
-                 demo: Path | str | None = None):
+                 demo: Path | str | None = None, make_capture=None):
         self.db_root = Path(db_root)
         self.demo = demo                                    # photo or clip played instead of the camera
         if demo is not None and open_source is None:
@@ -224,6 +240,11 @@ class Engine:
         self.db = Database(self.db_root, self.settings.threshold)
         self._open_source = open_source or (lambda idx: cam.Camera(idx).start())
         self._make_pipeline = make_pipeline or (lambda db: cam.LivePipeline(db))
+        # upload mode: frame -> (landmarks, eye captures), with its own face tracker in image mode
+        self._make_capture = make_capture or (lambda: up.capture_with(cam.FaceTracker(video=False).detect))
+        self._upload_capture = None
+        self.upload_lock = threading.Lock()   # one upload is analysed at a time
+        self.uploads: OrderedDict[str, dict] = OrderedDict()
 
         self.lock = threading.Lock()       # the published state below
         self.db_lock = threading.Lock()    # database reads during a match, and every write
@@ -544,7 +565,7 @@ class Engine:
         if self.busy():
             raise ValueError("wait for the running recording or analysis to finish")
         with self.db_lock:
-            user = sess.enroll(folder, self.db, name)
+            user = sess.enroll(folder, self.db, name, self.settings.raw_shots, self.settings.enroll_shots)
         self._reset_vote.set()
         return user
 
@@ -612,7 +633,8 @@ class Engine:
 
     def start_registration(self) -> None:
         with self.lock:
-            self.mode, self.enrollment, self.prompt, self.result = "register", Enrollment(), False, None
+            self.mode, self.prompt, self.result = "register", False, None
+            self.enrollment = Enrollment(target=self.settings.enroll_shots, raw_target=self.settings.raw_shots)
 
     def cancel_registration(self) -> None:
         with self.lock:
@@ -656,9 +678,17 @@ class Engine:
             img = self.db.thumbnail(user_id)
         return jpeg(img) if img is not None else None
 
-    def update_settings(self, camera: int | None, threshold: float, matcher: str | None = None) -> dict:
-        """threshold applies to matcher (default: the current one), which becomes the live matcher."""
+    def update_settings(self, camera: int | None, threshold: float, matcher: str | None = None,
+                        enroll_shots: int | None = None, raw_shots: int | None = None) -> dict:
+        """threshold applies to matcher (default: the current one), which becomes the live matcher.
+        enroll_shots / raw_shots: None keeps the current value."""
         matcher = matcher or self.settings.matcher
+        enroll_shots = self.settings.enroll_shots if enroll_shots is None else enroll_shots
+        raw_shots = self.settings.raw_shots if raw_shots is None else raw_shots
+        for label, v, (lo, hi) in (("iris shots per eye", enroll_shots, ENROLL_RANGE),
+                                   ("face shots", raw_shots, RAW_RANGE)):
+            if not lo <= v <= hi:
+                raise ValueError(f"{label} must be between {lo} and {hi}")
         if matcher not in M.NAMES:
             raise ValueError(f"matcher must be one of {', '.join(M.NAMES)}")
         lo, hi = M.CLASSES[matcher].threshold_range
@@ -671,7 +701,8 @@ class Engine:
         thresholds = {k: v for k, v in self.settings.thresholds.items() if k != matcher}
         if matcher != "iris":
             thresholds[matcher] = thr
-        self.settings = Settings(camera, thr if matcher == "iris" else self.settings.threshold, matcher, thresholds)
+        self.settings = Settings(camera, thr if matcher == "iris" else self.settings.threshold, matcher, thresholds,
+                                 int(enroll_shots), int(raw_shots))
         self.settings.save(self.settings_path)
         with self.db_lock:
             self.db.threshold = self.settings.threshold
@@ -680,6 +711,133 @@ class Engine:
             self.camera_override = None
             self._reconnect.set()
         return asdict(self.settings)
+
+    # ------------------------------------------------------------ upload mode
+
+    def upload(self, filename: str, data: bytes) -> dict:
+        """Analyse an uploaded photo or video: gate report, every matcher's answer, the result card.
+
+        Raises ValueError (bad type, size, unreadable file). The analysis is kept under the
+        returned id for its images and for register_upload()."""
+        kind, frames = up.read_upload(filename, data)
+        with self.upload_lock:
+            if self._upload_capture is None:
+                self._upload_capture = self._make_capture()
+            shots = [up.analyze_frame(self._upload_capture, f, t) for t, f in frames]
+        active = self.settings.matcher
+        names = tuple(dict.fromkeys((*self.analysis_matchers, active)))
+        thresholds = {n: self.settings.threshold_for(n) for n in M.NAMES}
+        with self.db_lock:
+            answers = [up.identify(s, self.db, names, thresholds) for s in shots]
+            result = self._upload_result(kind, shots, answers, active)
+            n_users = len(self.db.users)
+
+        # the frame whose panels are shown: most eyes through the gate, then agreeing with the result
+        want = result["user_id"] if result else None
+        show = max(range(len(shots)), key=lambda i: (len(shots[i].good), shots[i].landmarks is not None,
+                                                     (answers[i].get(active) or {}).get("user_id") == want, -i))
+        shot, frame = shots[show], frames[show][1]
+        images = {(e, k): v for e, c in shot.caps.items() for k, v in eye_images(c).items()}
+        circles = [(*c.geometry.center, c.geometry.radius, c.good) for c in shot.caps.values()]
+        images[("frame", "frame")] = jpeg(cv2.flip(display_frame(frame, circles, 480), 1))   # unmirrored
+
+        usable = [i for i, s in enumerate(shots) if s.usable and s.face is not None]
+        material = {
+            "iris": {e: [s.caps[e].template for s in shots if e in s.good] for e in EYES},
+            "raw": [shots[i].face for i in sess.spread(usable, up.KEEP_RAW)],
+            "thumb": next((s.thumb for s in shots if s.thumb is not None and s.good),
+                          next((s.thumb for s in shots if s.thumb is not None), None)),
+        }
+        uid = uuid.uuid4().hex[:12]
+        report = {
+            "id": uid, "file": filename, "kind": kind, "frames": len(shots), "shown": show,
+            "seconds": frames[-1][0] if kind == "video" else None,
+            "faces": sum(s.landmarks is not None for s in shots),
+            "eyes": {e: {"good": c.good, "failed": list(c.failed),
+                         "scores": {k: (None if v is None else round(float(v), 3)) for k, v in c.scores.items()},
+                         "images": [k for (ee, k) in images if ee == e]}
+                     for e, c in shot.caps.items()},
+            "frame_list": [{"t": s.t, "face": s.landmarks is not None, "usable": s.usable,
+                            "eyes": {e: {"good": c.good, "failed": list(c.failed)} for e, c in s.caps.items()},
+                            "reasons": s.reasons()} for s in shots],
+            "material": {"L": len(material["iris"]["L"]), "R": len(material["iris"]["R"]),
+                         "raw": len(material["raw"])},
+            "matchers": {n: self._summary(kind, answers, n) for n in names},
+            "matcher": active, "threshold": self.settings.active_threshold,
+            "result": result, "users": n_users, "calibrated": self.calibrated,
+        }
+        with self.lock:
+            self.uploads[uid] = {"images": images, "material": material, "file": filename}
+            while len(self.uploads) > UPLOAD_KEEP:
+                self.uploads.popitem(last=False)
+        return report
+
+    @staticmethod
+    def _summary(kind: str, answers: list[dict], name: str) -> dict | None:
+        """One matcher's answer for an upload: the photo's, or the video's vote."""
+        per = [a.get(name) for a in answers]
+        if kind == "photo":
+            return per[0]
+        v = up.vote(per)
+        hits = [a for a in per if a is not None and a["user_id"] == v["user_id"]] if v["final"] else []
+        dists = [a["distance"] for a in hits if a["distance"] is not None]
+        return {**v, "known": v["user_id"] is not None,
+                "name": hits[0]["name"] if hits and v["user_id"] else None,
+                "distance": round(float(np.mean(dists)), 4) if dists else None,
+                "candidate": hits[0]["candidate"] if hits else None} if v["final"] else {**v, "known": False}
+
+    def _upload_result(self, kind: str, shots, answers: list[dict], matcher: str) -> dict | None:
+        """The result card for the active matcher, in the live card's format (None: no decision)."""
+        s = self._summary(kind, answers, matcher)
+        if s is None or (kind == "video" and not s["final"]):
+            return None
+        thr = self.settings.active_threshold
+        dist = s["distance"] if s["distance"] is not None else float("inf")
+        user = self.db.get(s["user_id"]) if s["user_id"] else None
+        hits = [a[matcher] for a in answers if matcher in a and a[matcher]["user_id"] == s["user_id"]]
+        eyes = {}
+        for a in hits:
+            for p, d in a["eyes"].items():
+                eyes.setdefault(p, []).append(d)
+        return {"known": user is not None, "user_id": user.id if user else None,
+                "name": user.name if user else None,
+                "distance": s["distance"], "confidence": round(confidence(dist, matcher, thr), 3),
+                "threshold": thr, "matcher": matcher,
+                "eyes": {p: round(float(np.mean(v)), 4) for p, v in eyes.items()},
+                "candidate": s["candidate"],
+                "has_thumb": bool(user) and (self.db.root / "users" / user.id / "thumb.png").exists(),
+                "votes": s.get("agree", 1), "at": time.time()}
+
+    def upload_image(self, upload_id: str, eye: str, kind: str) -> bytes | None:
+        with self.lock:
+            u = self.uploads.get(upload_id)
+            return u["images"].get((eye, kind)) if u else None
+
+    def register_upload(self, name: str, ids: list[str]):
+        """Enroll the material of analysed uploads under name, with the Settings shot counts."""
+        with self.lock:
+            missing = [i for i in ids if i not in self.uploads]
+            items = [self.uploads[i]["material"] for i in ids if i in self.uploads]
+        if missing:
+            raise ValueError("some uploads are no longer in memory: upload the files again")
+        if not items:
+            raise ValueError("no file uploaded")
+        captures = {}
+        for e in EYES:
+            pool = [t for m in items for t in m["iris"][e]]
+            if len(pool) >= MIN_CAPTURES:
+                captures[e] = [pool[i] for i in sess.spread(list(range(len(pool))), self.settings.enroll_shots)]
+        raw_pool = [r for m in items for r in m["raw"]]
+        raw = [raw_pool[i] for i in sess.spread(list(range(len(raw_pool))), self.settings.raw_shots)]
+        if not captures and len(raw) < MIN_RAW:
+            counts = ", ".join(f"{e} {sum(len(m['iris'][e]) for m in items)}" for e in EYES)
+            raise ValueError(f"not enough material: good iris shots {counts} (need {MIN_CAPTURES} of one eye), "
+                             f"face shots {len(raw_pool)} (need {MIN_RAW})")
+        thumb = next((m["thumb"] for m in items if m["thumb"] is not None), None)
+        with self.db_lock:
+            user = self.db.enroll(name, captures, thumb, raw)
+        self._reset_vote.set()
+        return user
 
 
 # ----------------------------------------------------------------------------- HTTP
@@ -692,6 +850,13 @@ class SettingsBody(BaseModel):
     camera: int | None = None
     threshold: float
     matcher: str | None = None
+    enroll_shots: int | None = None
+    raw_shots: int | None = None
+
+
+class UploadRegisterBody(BaseModel):
+    name: str
+    ids: list[str]
 
 
 class RecordBody(BaseModel):
@@ -731,8 +896,9 @@ def create_app(engine: Engine | None = None, start_engine: bool = True):
         return Response(data, media_type="image/jpeg", headers=no_store)
 
     @app.get("/api/state")
-    def get_state():
-        engine.touch()
+    def get_state(touch: int = 1):
+        if touch:   # upload mode polls with touch=0, so the camera is released
+            engine.touch()
         return engine.state()
 
     @app.get("/api/eye/{eye}/{kind}.jpg")
@@ -808,12 +974,14 @@ def create_app(engine: Engine | None = None, start_engine: bool = True):
     def get_settings():
         return {**asdict(engine.settings), "threshold_range": THRESHOLD_RANGE,
                 "default_threshold": DEFAULT_THRESHOLD, "camera_in_use": engine.camera_index,
+                "enroll_range": ENROLL_RANGE, "raw_range": RAW_RANGE,
                 "matchers": [{**M.describe(n), "threshold": engine.settings.threshold_for(n)} for n in M.NAMES]}
 
     @app.post("/api/settings")
     def post_settings(body: SettingsBody):
         try:
-            return engine.update_settings(body.camera, body.threshold, body.matcher)
+            return engine.update_settings(body.camera, body.threshold, body.matcher,
+                                          body.enroll_shots, body.raw_shots)
         except ValueError as exc:
             raise HTTPException(400, str(exc))
 
@@ -866,6 +1034,41 @@ def create_app(engine: Engine | None = None, start_engine: bool = True):
         folder_of(label, stamp)
         try:
             return asdict(engine.enroll_session(f"{label}/{stamp}", body.name))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+
+    # ---------------------------------------------------------------- upload mode
+    @app.get("/api/upload/limits")
+    def get_upload_limits():
+        return {**up.limits(), "enroll_shots": engine.settings.enroll_shots,
+                "raw_shots": engine.settings.raw_shots, "min_captures": MIN_CAPTURES, "min_raw": MIN_RAW}
+
+    @app.post("/api/upload")
+    async def post_upload(request: Request, filename: str):
+        # the file is the raw request body (no multipart parser needed); its name is a query parameter
+        try:
+            kind = up.kind_of(filename)
+            size = int(request.headers.get("content-length") or 0)
+            if size:
+                up.check_size(kind, size)
+        except ValueError as exc:
+            raise HTTPException(413 if "limit" in str(exc) else 415, str(exc))
+        data = await request.body()
+        try:
+            return await asyncio.to_thread(engine.upload, filename, data)
+        except ValueError as exc:
+            raise HTTPException(413 if "limit" in str(exc) else 400, str(exc))
+
+    @app.get("/api/upload/{upload_id}/{eye}/{kind}.jpg")
+    def get_upload_image(upload_id: str, eye: str, kind: str):
+        if eye not in (*EYES, "frame") or kind not in ("crop", "overlay", "strip", "frame"):
+            raise HTTPException(404)
+        return jpg(engine.upload_image(upload_id, eye, kind))
+
+    @app.post("/api/upload/register")
+    def post_upload_register(body: UploadRegisterBody):
+        try:
+            return asdict(engine.register_upload(body.name, body.ids))
         except ValueError as exc:
             raise HTTPException(400, str(exc))
 

@@ -296,7 +296,7 @@ def analyze(folder: Path, db, thresholds: dict[str, float], names=M.NAMES, votes
     return rep
 
 
-def enroll(folder: Path, db, name: str, n_raw: int = ENROLL_SHOTS):
+def enroll(folder: Path, db, name: str, n_raw: int = ENROLL_SHOTS, n_iris: int = IRIS_PER_EYE):
     """Enroll a person from a recorded session: raw shots spread over it, plus its best iris templates."""
     import cv2
     frames = load(folder)
@@ -309,7 +309,7 @@ def enroll(folder: Path, db, name: str, n_raw: int = ENROLL_SHOTS):
     for eye in ("L", "R"):
         have = [i for i, f in enumerate(feats) if eye in f]
         if len(have) >= 3:
-            captures[eye] = [feats[i][eye] for i in spread(have, IRIS_PER_EYE)]
+            captures[eye] = [feats[i][eye] for i in spread(have, n_iris)]
     img, lm = raw[len(raw) // 2]
     (x0, y0), (x1, y1) = lm.min(axis=0), lm.max(axis=0)
     side = int(max(x1 - x0, y1 - y0))

@@ -48,6 +48,19 @@ class FakeSource:
         self.stopped = True
 
 
+def fake_caps(person, failed=()):
+    """Eye captures of `person` (eye -> iris code) as the gate and encoder would give them."""
+    caps = {}
+    for eye, code in person.items():
+        geom = cam.EyeGeometry(eye, (200.0 if eye == "R" else 440.0, 180.0), 20.0, 0.3)
+        crop = np.full((cam.CROP_SIZE, cam.CROP_SIZE, 3), 120, np.uint8)
+        scores = {"iris_px": 20.0, "sharpness": 150.0, "openness": 0.3, "motion": None}
+        caps[eye] = cam.EyeCapture(eye, geom, crop, crop[:, :, 2].copy(), (140.0, 140.0, 54.0), scores,
+                                   list(failed), strip=None if failed else np.full((64, 512), 128.0),
+                                   template=None if failed else capture(code))
+    return caps
+
+
 class FakePipeline(cam.LivePipeline):
     """LivePipeline whose 'camera' shows `person` (eye -> iris code), or no face when None."""
 
@@ -66,13 +79,7 @@ class FakePipeline(cam.LivePipeline):
                 self.voter.reset()
             return cam.Step(None, {}, {}, hint="no_face", face_lost=lost)
         self.last_face = now
-        caps = {}
-        for eye, code in self.person.items():
-            geom = cam.EyeGeometry(eye, (200.0 if eye == "R" else 440.0, 180.0), 20.0, 0.3)
-            crop = np.full((cam.CROP_SIZE, cam.CROP_SIZE, 3), 120, np.uint8)
-            scores = {"iris_px": 20.0, "sharpness": 150.0, "openness": 0.3, "motion": 0.01}
-            caps[eye] = cam.EyeCapture(eye, geom, crop, crop[:, :, 2].copy(), (140.0, 140.0, 54.0),
-                                       scores, [], strip=np.full((64, 512), 128.0), template=capture(code))
+        caps = fake_caps(self.person)
         landmarks = fake_landmarks()
         out = cam.Step(landmarks, caps, dict(caps), hint=None)
         if identify:
@@ -202,7 +209,8 @@ def test_settings_validate_and_persist(setup, tmp_path):
     assert client.post("/api/settings", json={"camera": None, "threshold": 0.9}).status_code == 400
     assert client.post("/api/settings", json={"camera": 42, "threshold": 0.4}).status_code == 400
     r = client.post("/api/settings", json={"camera": 1, "threshold": 0.37})
-    assert r.status_code == 200 and r.json() == {"camera": 1, "threshold": 0.37, "matcher": "iris", "thresholds": {}}
+    assert r.status_code == 200 and r.json() == {"camera": 1, "threshold": 0.37, "matcher": "iris", "thresholds": {},
+                                        "enroll_shots": ENROLL_TARGET, "raw_shots": RAW_TARGET}
     assert engine.db.threshold == 0.37 and engine._reconnect.is_set()
     again = Engine(tmp_path / "db", open_source=FakeSource, make_pipeline=lambda db: None)
     assert again.settings.camera == 1 and again.db.threshold == 0.37
@@ -211,7 +219,8 @@ def test_settings_validate_and_persist(setup, tmp_path):
     assert client.post("/api/settings", json={"camera": 1, "threshold": 0.9, "matcher": "eye"}).status_code == 400
     assert client.post("/api/settings", json={"camera": 1, "threshold": 0.2, "matcher": "nose"}).status_code == 400
     r = client.post("/api/settings", json={"camera": 1, "threshold": 0.2, "matcher": "eye"})
-    assert r.json() == {"camera": 1, "threshold": 0.37, "matcher": "eye", "thresholds": {"eye": 0.2}}
+    assert r.json() == {"camera": 1, "threshold": 0.37, "matcher": "eye", "thresholds": {"eye": 0.2},
+                        "enroll_shots": ENROLL_TARGET, "raw_shots": RAW_TARGET}
     again = Engine(tmp_path / "db", open_source=FakeSource, make_pipeline=lambda db: None)
     assert again.settings.matcher == "eye" and again.settings.active_threshold == 0.2
     assert engine.state()["matcher"]["name"] == "eye" and engine.state()["threshold"] == 0.2
@@ -316,3 +325,130 @@ def test_camera_released_when_no_page_is_open(tmp_path, monkeypatch):
     finally:
         engine.stop()
     assert sources[-1].stopped
+
+
+# ----------------------------------------------------------------------------- upload mode
+# Uploaded files carry the person in a 16x16 marker block (survives JPEG): 10 Ann, 20 Bob,
+# 30 Cid, 40 a face whose eyes fail the gate, anything else no face.
+CID = {"L": iris_code(), "R": iris_code()}
+MARKS = {10: ANN, 20: BOB, 30: CID}
+
+
+def marked_frame(mark: int) -> np.ndarray:
+    frame = np.random.default_rng(1).integers(60, 120, (360, 640, 3), dtype=np.uint8)
+    frame[:16, :16] = mark
+    return frame
+
+
+def fake_capture(frame):
+    mark = int(round(float(frame[2:14, 2:14].mean()) / 10) * 10)
+    if mark == 40:
+        return fake_landmarks(), fake_caps(ANN, failed=["too_far", "blurry"])
+    if mark not in MARKS:
+        return None, {}
+    return fake_landmarks(), fake_caps(MARKS[mark])
+
+
+def photo(mark: int) -> bytes:
+    import cv2
+    return cv2.imencode(".png", marked_frame(mark))[1].tobytes()
+
+
+def video(tmp_path, mark: int, n: int = 16, name: str = "v.avi") -> bytes:
+    import cv2
+    path = tmp_path / name
+    w = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 8.0, (640, 360))
+    assert w.isOpened()
+    for _ in range(n):
+        w.write(marked_frame(mark))
+    w.release()
+    return path.read_bytes()
+
+
+@pytest.fixture
+def uploads(setup):
+    engine, pipeline, client, frames = setup
+    engine._make_capture = lambda: fake_capture
+    engine.analysis_matchers = ("iris", "eye")      # the face matcher would download its models
+    return engine, client
+
+
+def send(client, name: str, data: bytes):
+    return client.post(f"/api/upload?filename={name}", content=data)
+
+
+def register(client, name: str, files: list[tuple[str, bytes]]):
+    ids = []
+    for fname, data in files:
+        r = send(client, fname, data)
+        assert r.status_code == 200, r.text
+        ids.append(r.json()["id"])
+    return client.post("/api/upload/register", json={"name": name, "ids": ids})
+
+
+def test_upload_limits_and_rejections(uploads):
+    engine, client = uploads
+    lim = client.get("/api/upload/limits").json()
+    assert ".jpg" in lim["photo_types"] and ".mp4" in lim["video_types"] and lim["enroll_shots"] == ENROLL_TARGET
+    assert send(client, "notes.txt", b"hello").status_code == 415
+    assert send(client, "x.heic", b"....").status_code == 415
+    assert send(client, "broken.jpg", b"not an image").status_code == 400
+    assert send(client, "empty.png", b"").status_code == 400
+    big = b"\0" * (lim["max_photo_mb"] * 2**20 + 1)
+    assert send(client, "big.jpg", big).status_code == 413
+
+
+def test_upload_photo_identify_and_gate_reasons(uploads):
+    engine, client = uploads
+    r = send(client, "ann.png", photo(10)).json()
+    assert r["kind"] == "photo" and r["users"] == 0 and r["result"]["known"] is False   # no one registered
+    assert register(client, "Ann", [(f"a{i}.png", photo(10)) for i in range(3)]).status_code == 200
+    r = send(client, "ann2.png", photo(10)).json()
+    assert r["result"]["known"] and r["result"]["name"] == "Ann" and r["matchers"]["iris"]["name"] == "Ann"
+    assert r["eyes"]["L"]["good"] and set(r["eyes"]["L"]["images"]) == {"crop", "overlay", "strip"}
+    for kind in ("crop", "overlay", "strip"):
+        assert client.get(f"/api/upload/{r['id']}/L/{kind}.jpg").content[:2] == b"\xff\xd8"
+    assert client.get(f"/api/upload/{r['id']}/frame/frame.jpg").status_code == 200
+    assert client.get("/api/upload/nope/L/crop.jpg").status_code == 404
+    r = send(client, "bob.png", photo(20)).json()                    # someone else
+    assert r["result"]["known"] is False and r["result"]["candidate"] == "Ann"
+    r = send(client, "closed.png", photo(40)).json()                 # gate fails: reasons listed
+    assert r["result"] is None and r["frame_list"][0]["reasons"] == ["blurry", "too_far"]
+    assert r["material"] == {"L": 0, "R": 0, "raw": 1}
+    r = send(client, "wall.png", photo(0)).json()                    # no face
+    assert r["result"] is None and r["faces"] == 0 and r["frame_list"][0]["reasons"] == ["no_face"]
+    # too little material: one photo gives one shot per eye and one face shot
+    one = send(client, "b.png", photo(20)).json()["id"]
+    r = client.post("/api/upload/register", json={"name": "Bob", "ids": [one]})
+    assert r.status_code == 400 and "not enough" in r.json()["detail"]
+    assert client.post("/api/upload/register", json={"name": "Bob", "ids": ["gone"]}).status_code == 400
+
+
+def test_upload_video_register_and_identify(uploads, tmp_path):
+    engine, client = uploads
+    r = register(client, "Bob", [("bob.avi", video(tmp_path, 20, n=24))])   # 3 s: 12 frames
+    assert r.status_code == 200 and r.json()["eyes"] == {"L": ENROLL_TARGET, "R": ENROLL_TARGET}
+    assert r.json()["raw"] == RAW_TARGET
+    register(client, "Ann", [(f"a{i}.png", photo(10)) for i in range(3)])
+    v = send(client, "bob2.avi", video(tmp_path, 20, n=12, name="w.avi")).json()
+    assert v["kind"] == "video" and v["frames"] == 6                 # 1.5 s at 4 frames/s
+    assert v["result"]["known"] and v["result"]["name"] == "Bob" and v["matchers"]["iris"]["decided"] >= 1
+    v = send(client, "ann.avi", video(tmp_path, 10, n=12, name="x.avi")).json()
+    assert v["result"]["name"] == "Ann"
+    v = send(client, "cid.avi", video(tmp_path, 30, n=12, name="y.avi")).json()
+    assert v["result"]["known"] is False
+    p = send(client, "bob.png", photo(20)).json()                    # a photo of the video-registered person
+    assert p["result"]["name"] == "Bob"
+
+
+def test_settings_shot_counts_drive_registration(uploads, tmp_path):
+    engine, client = uploads
+    assert client.post("/api/settings", json={"camera": 0, "threshold": 0.4, "enroll_shots": 2}).status_code == 400
+    assert client.post("/api/settings", json={"camera": 0, "threshold": 0.4, "raw_shots": 99}).status_code == 400
+    r = client.post("/api/settings", json={"camera": 0, "threshold": 0.4, "enroll_shots": 8, "raw_shots": 12})
+    assert r.status_code == 200 and r.json()["enroll_shots"] == 8
+    client.post("/api/register/start")                               # live registration uses them
+    assert engine.state()["enrollment"]["target"] == 8 and engine.state()["enrollment"]["raw_target"] == 12
+    client.post("/api/register/cancel")
+    r = register(client, "Bob", [("bob.avi", video(tmp_path, 20, n=48))])   # upload registration too
+    assert r.json()["eyes"] == {"L": 8, "R": 8} and r.json()["raw"] == 12

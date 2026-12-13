@@ -192,3 +192,26 @@ Each entry uses the same fields:
 - **Where:** `iris/explain.py`, `iris/evaluate.py`, `iris/camera.py`, `iris/app.py`, `iris/record.py`, `iris/web/index.html`, `iris/web/explain/`, `.github/workflows/pages.yml`, `tests/test_explain.py`, `README.md`.
 - **Why:** the page is also the presentation deck, so the numbers must stay true when the results change. A build step from result files does that, where hand-typed numbers would go stale. CASIA's licence forbids redistributing its images and the backlog forbids team faces, so every picture of a person is a credited stock photo.
 - **Result:** the page passes the design inspector at 1440, 768 and 390 px with 0 FAIL. It shows CASIA EER 1.14%, rank-1 97.4% and d′ 4.65, against the prototype's EER 15.6%. With the current five webcam sessions of one person (`python -m iris.session --evaluate --out results/eval/webcam.json`), genuine distances are: iris 0.424 ± 0.023 (206 of 498 frames usable), eye region 0.118 ± 0.022, face 0.214 ± 0.092. The median webcam iris radius is 17.3 px, against 107 px on CASIA. `pytest -q` passes 69 of 69.
+
+## S11 (in progress). Upload mode and registration shot counts
+- **Wrong:** no `IMPROVEMENT_PLAN.md` §2 defect; this is new work. People could only be registered and identified through the live camera, and the shots a registration keeps were fixed at 5 per eye and 10 face shots.
+- **Fix:**
+  - A Live / Upload switch on the Live page. Upload identifies photos and videos, or registers a person from them.
+  - Settings for the iris shots per eye (3–20) and the face shots (3–40). Live, upload and session registration all use them.
+- **How:**
+  - `iris/upload.py` reads an upload: it decodes photos from memory and scales them to a long side of at most 1920 px. Videos go through a temporary file and are sampled at 4 frames a second (at most 40, spread over a longer clip).
+  - Each frame gets the camera's processing: a separate MediaPipe tracker in image mode (`FaceTracker(video=False)`), `process_frame` with the motion check off, and the face-box crop for the eye-region and face matchers. Every matcher then scores it against the database.
+  - A photo is decided by its single frame. A video is decided by the live 3-frame vote (the most frequent decision).
+  - The body of `POST /api/upload?filename=` is the raw file, so no multipart dependency is needed. The analysis runs in a worker thread and is kept in memory (the last 24) for its images (`/api/upload/{id}/{eye}/{kind}.jpg`) and for `POST /api/upload/register {name, ids}`. That call pools the good iris shots and face shots of the chosen uploads and spreads them to the Settings counts.
+  - Type and size limits come from `/api/upload/limits`, and the page shows them beside the field. In Upload mode the page polls with `touch=0`, so the camera is released.
+- **Where:** `iris/upload.py`, `iris/app.py`, `iris/camera.py`, `iris/session.py`, `iris/web/index.html`, `iris/web/app.js`, `iris/web/app.css`, `tests/test_app.py`, `README.md`.
+- **Why:** registering and testing from files needs no second person in front of the camera, and the same files can be replayed. Reusing the camera's functions means an uploaded user is stored exactly like a live one.
+- **Result so far:**
+  - `pytest -q` passes 73 of 73. The new upload tests use a fake tracker and cover rejected types and sizes, gate reasons, identify and register from photos and from an MJPG video, and the shot counts in live and upload registration.
+  - Real check on a temporary database, with photos and videos made from the user's five recorded sessions:
+    - User A was registered from 8 photos of session 1 (L 3, R 5 iris shots, 8 face shots; the rejected photos listed "blurry" and "seg:occluded"). A was identified from a photo of session 2 (eye region 0.083, face 0.140) and from a 40-frame video of session 3 (eye 0.110, face 0.149).
+    - User B was registered from a video of session 4 (5 + 5 iris shots, 10 face shots). B was identified from a photo of session 2 (eye 0.132, face 0.157) and a video of session 5 (eye 0.130, face 0.147).
+    - The iris code identified nobody, as expected at webcam resolution (0.44).
+    - The stock portrait of a stranger is Not registered by the face matcher (0.98–1.01) but accepted by the eye-region matcher at its uncalibrated 0.25 (0.15–0.18): a false accept that S7a's calibration with a second person has to fix.
+  - Still open: identification of an upload-registered user from the live camera.
+

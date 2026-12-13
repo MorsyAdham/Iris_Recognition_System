@@ -40,10 +40,51 @@
   <section class="view view-live" id="view-live" aria-labelledby="live-title">
     <header class="title-row">
       <h1 id="live-title">Live identification</h1>
+      <div class="seg" role="group" aria-label="Source">
+        <button type="button" class="seg-btn" data-mode="live" aria-pressed="true">Live</button>
+        <button type="button" class="seg-btn" data-mode="upload" aria-pressed="false">Upload</button>
+      </div>
       <p class="status-line" id="status-line">Starting the camera</p>
     </header>
 
-    <div class="live">
+    <!-- upload mode: photos and videos instead of the camera -->
+    <div class="upload" id="upload-body" hidden>
+      <div class="panel up-side">
+        <div class="panel-head"><h2>Upload files</h2><p class="muted" id="up-count"></p></div>
+        <div class="up-inner">
+          <div class="seg seg-wide" role="group" aria-label="What to do with the files">
+            <button type="button" class="seg-btn" data-task="identify" aria-pressed="true">Identify</button>
+            <button type="button" class="seg-btn" data-task="register" aria-pressed="false">Register</button>
+          </div>
+          <p class="note" id="up-task-note">Each file is identified on its own. A video is decided by the same vote as the camera.</p>
+          <label class="drop" id="drop" for="up-files">
+            <input id="up-files" type="file" multiple class="sr" aria-describedby="up-limits">
+            <b>Drop photos or a video here</b>
+            <span>or click to choose files</span>
+          </label>
+          <p class="note" id="up-limits"></p>
+          <p class="note" id="up-progress" aria-live="polite"></p>
+          <div class="up-reg" id="up-reg" hidden>
+            <p class="note" id="up-reg-note" aria-live="polite"></p>
+            <form class="reg-form" id="up-reg-form" autocomplete="off">
+              <label class="sr" for="up-name">Name</label>
+              <input id="up-name" type="text" maxlength="60" required placeholder="Name">
+              <button class="btn btn-primary" id="up-save" type="submit" disabled>Save</button>
+            </form>
+          </div>
+          <p class="error" id="up-error" role="alert" hidden></p>
+          <button class="btn" id="up-clear" type="button" hidden>Clear</button>
+        </div>
+      </div>
+      <div class="up-results" id="up-results">
+        <div class="panel empty" id="up-empty">
+          <h2>No file yet</h2>
+          <p>Photos and videos go through the same steps as the camera: face landmarks, eye crops, the quality gate, segmentation and every matcher. The camera is off while this mode is open.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="live" id="live-body">
       <!-- video -->
       <div class="stage" id="stage">
         <img id="video" alt="Live camera, mirrored, with the iris circles drawn" hidden>
@@ -278,6 +319,20 @@
           <label for="set-threshold">Threshold</label>
           <input id="set-threshold" type="number" min="0.2" max="0.5" step="0.01" required aria-describedby="thr-range">
           <p class="note" id="thr-range"></p>
+        </div>
+      </div>
+      <div class="set-row">
+        <div class="set-label">
+          <h2>Registration shots</h2>
+          <p>How many iris shots per eye and how many face shots a registration keeps, from the camera or from uploaded files. More shots cover more of a person's poses and lighting. An eye needs at least 3 shots to be saved.</p>
+        </div>
+        <div class="set-panel">
+          <label for="set-enroll">Iris shots per eye</label>
+          <input id="set-enroll" type="number" min="3" max="20" step="1" required aria-describedby="enroll-range">
+          <p class="note" id="enroll-range"></p>
+          <label for="set-raw">Face shots</label>
+          <input id="set-raw" type="number" min="3" max="40" step="1" required aria-describedby="raw-range">
+          <p class="note" id="raw-range"></p>
         </div>
       </div>
       <div class="set-save">
