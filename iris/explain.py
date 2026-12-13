@@ -126,6 +126,48 @@ def webcam() -> dict | None:
     return out
 
 
+def vote_example(root: Path = CAPTURES_DIR / "rec", window: int = 16, votes: int = 3) -> dict | None:
+    """A real stretch of frames from a recorded session's analysis, for the K-frame vote chart.
+
+    Each frame becomes "x" (failed the gate), "N" (no registered user close enough) or a
+    letter per registered user, in order of first appearance; names and ids are dropped.
+    The window with the most variety (kinds of answer plus decision changes) is kept."""
+    best, best_score = None, -1
+    for path in sorted(root.glob("*/*/analysis.json")):
+        rep = json.loads(path.read_text(encoding="utf-8"))
+        for name in ("iris", "eye", "face"):
+            m = rep.get("matchers", {}).get(name)
+            if not m:
+                continue
+            tl = m["timeline"]
+            for start in range(0, max(1, len(tl) - window + 1)):
+                part = tl[start:start + window]
+                if len(part) < window:
+                    continue
+                letters, frames = {}, []
+                for f in part:
+                    if not f["usable"]:
+                        frames.append("x")
+                    elif f["user"] is None:
+                        frames.append("N")
+                    else:
+                        frames.append(letters.setdefault(f["user"], "ABCDEFG"[len(letters)]))
+                shown, run, current = [], [], None
+                for a in frames:
+                    if a != "x":
+                        run = (run + [a])[-votes:]
+                        if len(run) == votes and len(set(run)) == 1:
+                            current = a
+                    shown.append(current)
+                score = len(set(frames)) + 2 * sum(1 for i in range(1, len(shown)) if shown[i] != shown[i - 1])
+                if shown[-1] is None:
+                    score -= 3
+                if score > best_score:
+                    best, best_score = {"frames": frames, "shown": shown, "matcher": name, "votes": votes,
+                                        "seconds": round(part[-1]["t"] - part[0]["t"], 1)}, score
+    return best
+
+
 # ----------------------------------------------------------------------------- pictures
 
 def _png(name: str, img: np.ndarray) -> str:
@@ -375,6 +417,9 @@ def build(with_pictures: bool = True) -> dict:
             data[key] = value
         elif key not in data:
             print(f"{key}: no results found; that part of the page stays empty")
+    vote = vote_example()
+    if vote is not None:
+        data["vote_example"] = vote
     data["filter"] = filter_curves()
     from .normalize import STRIP_SHAPE
     data["strip_rows"], data["strip_cols"] = STRIP_SHAPE

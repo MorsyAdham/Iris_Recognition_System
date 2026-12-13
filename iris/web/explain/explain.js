@@ -29,8 +29,8 @@
     if (v !== undefined && v !== null) el.textContent = FMT[parts[1] || "text"](v);
   });
 
-  // the "Open the app" link only makes sense when the app serves this page
-  if (location.protocol.indexOf("http") === 0) {
+  // the "Open the app" link only makes sense when the local app serves this page (not on GitHub Pages)
+  if (/^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname)) {
     document.querySelectorAll(".app-link").forEach(function (a) { a.hidden = false; });
   }
 
@@ -122,29 +122,30 @@
   })();
 
   (function voteChart() {
-    var svg = document.getElementById("chart-vote"), k = get("matching.votes") || 3;
-    if (!svg) return;
-    // a drawn example: N = not registered, A = a registered person, x = failed the gate
-    var seq = "NNxNAxAAxAAAAN".split(""), W = 640, step = (W - 40) / seq.length, run = [], current = null, changes = [];
-    var colour = { N: C.pink, A: C.mint, x: "#d6d6d6" };
+    var svg = document.getElementById("chart-vote"), v = D.vote_example;
+    if (!svg || !v) return;
+    // real frames from a recorded webcam session: x = failed the gate, N = not registered, A, B = registered users
+    var seq = v.frames, W = 640, step = (W - 40) / seq.length;
+    var colour = { N: C.pink, x: "#d6d6d6" }, label = { N: "Not registered", A: "Registered user A", B: "Registered user B" };
     el("text", { x: 20, y: 22, class: "lab" }, svg, "each frame's answer");
     el("text", { x: 20, y: 132, class: "lab" }, svg, "what the screen shows");
     seq.forEach(function (a, i) {
       var cx = 20 + step * (i + 0.5);
-      el("circle", { cx: cx, cy: 62, r: Math.min(18, step / 2 - 3), fill: colour[a] }, svg);
-      el("text", { x: cx, y: 67, "text-anchor": "middle", class: "lab" }, svg, a === "x" ? "" : a === "A" ? "S" : "?");
-      if (a !== "x") {
-        run.push(a);
-        if (run.length > k) run.shift();
-        if (run.length === k && run.every(function (r) { return r === a; }) && current !== a) { current = a; changes.push([i, a]); }
+      el("circle", { cx: cx, cy: 62, r: Math.min(18, step / 2 - 3), fill: colour[a] || C.mint }, svg);
+      if (a !== "x") el("text", { x: cx, y: 67, "text-anchor": "middle", class: "lab" }, svg, a === "N" ? "?" : a);
+    });
+    var i = 0;
+    while (i < v.shown.length) {
+      var j = i;
+      while (j + 1 < v.shown.length && v.shown[j + 1] === v.shown[i]) j++;
+      var who = v.shown[i], x0 = 20 + step * i, x1 = 20 + step * (j + 1);
+      if (who) {
+        el("rect", { x: x0, y: 146, width: x1 - x0 - 3, height: 40, fill: colour[who] || C.mint }, svg);
+        el("text", { x: x0 + 10, y: 172, class: "lab" }, svg, x1 - x0 > 110 ? (label[who] || "Registered user " + who) : (who === "N" ? "?" : who));
       }
-    });
-    changes.forEach(function (c, j) {
-      var x0 = 20 + step * c[0], x1 = j + 1 < changes.length ? 20 + step * changes[j + 1][0] : W - 20;
-      el("rect", { x: x0, y: 146, width: x1 - x0 - 3, height: 40, fill: colour[c[1]] }, svg);
-      el("text", { x: x0 + 12, y: 172, class: "lab" }, svg, c[1] === "A" ? "Stock model" : "Not registered");
-    });
-    el("text", { x: W - 20, y: 206, "text-anchor": "end" }, svg, "S = the registered person, ? = nobody registered, grey = failed the gate");
+      i = j + 1;
+    }
+    el("text", { x: W - 20, y: 206, "text-anchor": "end" }, svg, v.seconds + " s of a recorded session, " + v.matcher + " matcher; ? = nobody close enough, grey = failed the gate");
   })();
 
   // ------------------------------------------------------------------ pipeline: index with preview

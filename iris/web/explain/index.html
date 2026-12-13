@@ -156,8 +156,8 @@
         <p><b>Why this one.</b> A webcam delivers many frames a second, and any one of them can be blurred or half-blinked. Asking for agreement costs a fraction of a second and stops a single bad frame from naming the wrong person.</p>
       </div>
       <figure class="algo-fig">
-        <div class="surface"><svg class="chart" id="chart-vote" viewBox="0 0 640 210" role="img" aria-label="Frames over time and when the decision changes"></svg></div>
-        <figcaption>A drawn example: frames that fail the gate (grey) are skipped; the decision changes only after three matching answers.</figcaption>
+        <div class="surface"><svg class="chart" id="chart-vote" viewBox="0 0 640 210" role="img" aria-label="Frames of a recorded session and when the decision changes"></svg></div>
+        <figcaption>Real frames from a recorded webcam session. Frames that fail the gate (grey) are skipped; the screen changes only after <span data-v="vote_example.votes|int">3</span> matching answers in a row. A is a registered user.</figcaption>
       </figure>
     </article>
 
@@ -269,7 +269,7 @@
       <div class="rise">
         <h3>Three ways to compare on the webcam</h3>
         <p>The same <span data-v="webcam.sessions|int">5</span> sessions, scored three ways. All three give a distance, where 0 means identical. A matcher is useful when the same person scores far below where strangers sit; for the iris code that is known from CASIA.</p>
-        <p>Only one person has been recorded so far, so where strangers sit on the webcam is still unknown and the app marks its decisions <i>uncalibrated</i>.</p>
+        <p>Sessions so far come from <span data-v="webcam.people|int">1</span> person, so where strangers sit on the webcam is still unknown and the app marks its decisions <i>uncalibrated</i>.</p>
       </div>
       <div class="live rise">
         <svg class="chart" id="chart-webcam" viewBox="0 0 760 360" role="img" aria-label="Distances of the same person across sessions for three matchers"></svg>
@@ -327,9 +327,9 @@
         <div class="head"><h3>What it cannot do yet</h3><span>4 limits</span></div>
         <ul>
           <li><img src="img/webcam-native.png" alt="" loading="lazy" style="image-rendering:pixelated"><div><b>The webcam iris is too small</b>At about <span data-v="webcam.iris_r_median|px0">17 px</span> the iris code cannot tell people apart. Recognition on the laptop rests on the eye region and the face.</div></li>
-          <li><img src="img/app-analysis.jpg" alt="" loading="lazy" style="object-position:70% 30%"><div><b>Only one person recorded</b>Thresholds for the webcam matchers need strangers' scores, so live decisions are labelled uncalibrated.</div></li>
+          <li><img src="img/app-analysis.jpg" alt="" loading="lazy" style="object-position:70% 30%"><div><b>No stranger recorded yet</b>Thresholds for the webcam matchers need strangers' scores, so live decisions are labelled uncalibrated.</div></li>
           <li><img src="img/pipe-frame.jpg" alt="" loading="lazy"><div><b>A photo can fool it</b>There is no liveness check: this page's own demo plays a still photo to the app.</div></li>
-          <li><img src="img/macro-seg.png" alt="" loading="lazy"><div><b>Lab images, lab results</b>The 1.14% comes from near-infrared close-ups, not from a webcam in a lit room.</div></li>
+          <li><img src="img/macro-seg.png" alt="" loading="lazy"><div><b>Lab images, lab results</b>The <span data-v="casia.metrics.eer|pct2">1.14%</span> comes from near-infrared close-ups, not from a webcam in a lit room.</div></li>
         </ul>
       </div>
       <div class="rise">

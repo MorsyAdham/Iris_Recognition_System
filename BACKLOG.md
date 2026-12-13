@@ -20,6 +20,16 @@ Run every command from the repo root with `.venv\Scripts\python`.
 
 **Order (user, 2026-12-13):** S7a, S7 and S8 each need a second person in front of the camera (impostor scores, an unregistered person). They wait until one can be recorded; S10 was done first.
 
+## S11. Upload mode and more registration shots (user, 2026-12-13)
+**Goal:** register and identify people from uploaded images, not only the live camera.
+- On the Live page, a switch between **Live** (camera) and **Upload** (static images).
+- Upload mode: drop or pick one or more photos of a face, or a video (its frames are sampled, gated and voted on like the live camera; the same `DemoSource`-style reader plays it). Each photo goes through the same pipeline (landmarks, eye crops, gate, every matcher) and shows the same panels as live: eye crops, segmentation, strip, the result card (name and distance, or Not registered).
+- Register from uploads: pick several photos or a video of one person, name them, and save them as a user (iris shots per eye plus raw shots, like live registration). Photos that fail the gate are listed with the reason, not silently dropped.
+- Settings: the number of shots per eye for registration, above the current fixed 5 (with the minimum of 3 kept), and the number of raw shots.
+- The upload size and type limits are shown beside the field. Works without a camera.
+
+**Accept:** a person registered from uploaded photos, and one registered from an uploaded video, are each identified from a different uploaded photo, from a different video and from the live camera. An uploaded photo of an unregistered person gives Not registered. The shot count from Settings is used by live and upload registration. Tests cover the upload endpoints without a camera.
+
 ## S7a. Webcam matchers + analysis page (inserted before S7's live check)
 **Why:** the live test of S7 failed. On webcam iris crops the same eye scores 0.46 across sessions and the left eye against the right also 0.46 (d' about 0, with or without frame stacking, denoising or sharpening): at a ~14 px iris radius in visible light the iris code carries no identity. Only the laptop camera is available. Decision (user, 2026-12-12): add two matchers and compare all three.
 - **Matchers**, pluggable, each scoring every frame against every enrolled user:

@@ -5,6 +5,8 @@ Biometric identification from iris texture, using OpenCV and NumPy. The project 
 1. **The algorithm.** It segments the iris, normalizes it (rubber sheet), encodes it as a binary iris code and matches by Hamming distance. Accuracy is validated on CASIA-Iris-Interval.
 2. **A live local app.** It watches the webcam, detects a face, captures and crops the eyes, and identifies the person. If the person is unknown, it offers to register them.
 
+**How it works, explained for everyone:** https://morsyadham.github.io/Iris_Recognition_System/. The pipeline with real pictures, why each method was chosen, and the results as charts. The same page is in `iris/web/explain/` and in the app.
+
 Progress is tracked in `BACKLOG.md` (to do) and `BACKLOG_DONE.md` (done).
 
 ## Setup
@@ -126,7 +128,7 @@ One worker thread owns the camera, the face tracker and the vote. The web page p
 .venv\Scripts\python -m iris.explain                                 # results -> iris/web/explain/data.js and img/
 ```
 
-A part whose result file is missing keeps its previous values, so the page also builds from a fresh clone. `data.js` and the pictures are committed. No CASIA image is shown (its licence forbids redistribution) and no person who recorded a session appears: the pipeline pictures and app screenshots come from a CC BY 2.0 stock portrait played to the app with `--demo` and a throwaway `--db`/`--rec`. Credits are on the page and in `img/stock/credits.json`.
+It is published at https://morsyadham.github.io/Iris_Recognition_System/ by `.github/workflows/pages.yml` on every push to `main` that changes it. A part whose result file is missing keeps its previous values, so the page also builds from a fresh clone. `data.js` and the pictures are committed. No CASIA image is shown (its licence forbids redistribution) and no person who recorded a session appears: the pipeline pictures and app screenshots come from a CC BY 2.0 stock portrait played to the app with `--demo` and a throwaway `--db`/`--rec`. Credits are on the page and in `img/stock/credits.json`.
 
 ## Webcam matchers
 
