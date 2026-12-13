@@ -8,7 +8,7 @@ const EYE_NAME = { L: "Left", R: "Right" };
 const POLL_MS = 250;
 const GATE_MS = 500;        // gate table and chart refresh
 const HINT_HOLD_MS = 800;   // a new guidance message must persist this long before it shows
-const RESULT_HOLD_MS = 3000; // a decision stays on screen at least this long
+const RESULT_HOLD_MS = 800;  // a decision stays on screen at least this long (no flicker, no lag)
 const SVG = "http://www.w3.org/2000/svg";
 
 const HINTS = {
@@ -343,12 +343,31 @@ function mtRow(m) {
 }
 
 function renderMatchers(s) {
-  const list = s.mode === "register" ? [] : (s.matchers || []);
-  const many = s.faces && s.faces.length > 1;
-  setText($("#mt-note"), !s.faces || !s.faces.length ? "No face yet"
-    : many ? "For the face with the thick box; click another to switch" : "For the face in view");
-  setHTML($("#mt-list"), list.map(mtRow).join(""));
+  const reg = s.mode === "register";
+  $("#result-mt").hidden = reg;
+  $("#result").classList.toggle("registering", reg);
+  const faces = s.faces || [];
+  const many = faces.length > 1;
+  setText($("#mt-note"), !faces.length ? "No face yet" : many ? "for the selected person" : "for the face in view");
+  if (!reg) setHTML($("#mt-list"), (s.matchers || []).map(mtRow).join(""));
+  // people in view: one chip each, the selected one pressed; a click follows (or, registering, picks) that face
+  const people = $("#people");
+  people.hidden = !many;
+  if (!many) return;
+  const picked = reg && s.enrollment ? s.enrollment.track : s.focus;
+  const chips = faces.slice().sort((a, b) => b.box[0] - a.box[0]).map((f) => {   // mirrored: left to right on screen
+    const t = f.tentative;
+    const [text, kind] = f.decided ? (f.known ? [`${f.name} ${Math.round(f.confidence * 100)}%`, "good"] : ["Not registered", "warn"])
+      : t ? [`${t.known ? t.name : "Not registered"}?`, ""] : ["Identifying…", ""];
+    return `<button type="button" class="person-chip" data-track="${f.track}" aria-pressed="${f.track === picked}">`
+      + `<span class="dot ${kind}"></span>${escapeHtml(text)}</button>`;
+  }).join("");
+  setHTML(people, (reg ? '<span class="note">Who to register:</span>' : "") + chips);
 }
+$("#people").addEventListener("click", async (ev) => {
+  const chip = ev.target.closest(".person-chip");
+  if (chip) { try { await api("/api/focus", { method: "POST", body: JSON.stringify({ track: Number(chip.dataset.track) }) }); } catch { /* gone */ } }
+});
 
 function renderResult(s) {
   if (s.mode === "register" && s.enrollment) { shown = null; return renderRegister(s); }
@@ -378,7 +397,7 @@ function renderResult(s) {
     setText($("#conf-value"), `${pct}%`);
     $$(".calib").forEach((el) => { el.hidden = !!s.calibrated; });
     setHTML($("#known-detail"), `Distance <b>${fmt(r.distance, 3)}</b> ≤ ${fmt(r.threshold)}${eyes ? `<br>${eyes}` : ""}`);
-    setHTML($("#known-by"), `Decided by <b>${escapeHtml(r.matcher_title || r.matcher)}</b>`);
+    setHTML($("#known-by"), `Decided by <b>${escapeHtml(r.matcher_title || r.matcher)}</b> · ${r.votes} frames`);
   } else {
     show("result-unknown");
     setHTML($("#unknown-by"), `Decided by <b>${escapeHtml(r.matcher_title || r.matcher)}</b>`);

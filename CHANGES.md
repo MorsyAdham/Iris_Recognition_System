@@ -247,5 +247,26 @@ Each entry uses the same fields:
   - With the two-person demo picture:
     - The user's face showed eye region A 100% and face A 100%; iris was still identifying (no iris shots enrolled).
     - Clicking the stock portrait switched the panels to it: face Not registered 0% (decides), iris Not registered 0%, but eye region A 91%. The table now shows the eye-region matcher's false accept directly.
+- **Layout, label speed and the result card** (user report: the page had to be scrolled, the controls were inconvenient, the box labels were slow and stayed wrong until a click, and the result card looked bad):
+  - Wrong:
+    - The matcher panel added a row to a fixed grid that was already full, so the page was 985 px tall in an 863 px window.
+    - A face's label changed only when its 3-frame vote agreed on someone new. When a different person stepped into the same place (same track), or the votes kept disagreeing, the old name stayed on screen.
+    - Before the first decision the label said only "Identifying...".
+    - The page held each decision for at least 3 s.
+    - All three matchers ran four times a second on every face, which slowed the frame rate.
+  - Fix:
+    - Votes and labels:
+      - A decision that `STALE_FRAMES = 2` frames in a row contradict is dropped.
+      - A face unseen for more than `REACQUIRE_S = 1 s` starts its votes over.
+      - Until a vote decides, the label shows the deciding matcher's answer for the latest frame with a question mark (`state.faces[].tentative`).
+      - The card's minimum hold is 0.8 s.
+      - Matchers that don't decide score every 0.5 s; the deciding one still scores every 0.25 s.
+    - Layout: one result panel holds the answer, the people in view and the matcher table. The grid is the video plus that panel, with the gate, distance chart and eyes in the bottom row. The "latest good capture" panel was removed (its image still feeds the blurred backdrop).
+    - Result card: round photo with a green ring, an "Identified" or "Not registered" kicker with a coloured dot, the name, "Decided by <matcher> · 3 frames", and the confidence ring; the distance sits below a rule.
+    - Controls: a chip per person in view (name with %, Not registered, or a tentative answer). A click on a chip follows that person, or picks who to register (`POST /api/focus {track}`). Clicking the face on the video still works.
+  - Result:
+    - `pytest -q` passes 77 of 77. A new test covers a different person on the same track: the old name holds for 1 frame, is dropped after 2, the tentative answer shows meanwhile, and the 3rd frame decides.
+    - Demo (1482 × 863 window, two faces): no scrolling (page height 863 = window).
+    - Clicking the stranger's chip showed Not registered with the register prompt. Register then collected only that face while the user's face stayed labelled "A 100% - Face".
 - Still open: identification of an upload-registered user from the live camera, with a real person.
 

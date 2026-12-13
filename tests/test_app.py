@@ -524,3 +524,25 @@ def test_unavailable_matcher_is_reported(setup, monkeypatch):
     s = frames(ANN, 2)
     face = [m for m in s["matchers"] if m["matcher"] == "face"][0]
     assert face["state"] == "unavailable" and "offline" in face["message"] and "face" in s["unavailable"]
+
+
+def test_label_follows_a_change_of_person(setup):
+    """Someone else steps into the same place: the old name is dropped after STALE_FRAMES frames,
+    the latest frame's answer shows meanwhile, and the vote then decides the new person."""
+    engine, _, client, frames = setup
+    client.post("/api/register/start")
+    frames(ANN, RAW_TARGET)
+    client.post("/api/register/save", json={"name": "Ann"})
+    engine._reset_vote.clear()
+    s = frames(ANN, 3)
+    assert s["faces"][0]["name"] == "Ann"
+    s = frames(BOB, 1)                                   # one disagreeing frame: the decision holds
+    assert s["faces"][0]["name"] == "Ann" and s["faces"][0]["tentative"]["known"] is False
+    s = frames(BOB, 1)                                   # two: it is dropped, the tentative answer shows
+    assert not s["faces"][0]["decided"] and s["result"] is None
+    from iris.app import face_label
+    assert face_label(None, s["faces"][0]["tentative"]) == ("Not registered?", "pending")
+    s = frames(BOB, 1)                                   # three agreeing frames: decided
+    assert s["faces"][0]["decided"] and s["result"]["known"] is False
+    assert client.post("/api/focus", json={"track": s["faces"][0]["track"]}).status_code == 200
+    assert client.post("/api/focus", json={}).status_code == 400

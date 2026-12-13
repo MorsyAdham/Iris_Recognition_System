@@ -71,6 +71,9 @@ RAW_RANGE = (MIN_RAW, up.KEEP_RAW)
 UPLOAD_KEEP = 24          # analysed uploads kept in memory (for their images and for registering)
 RAW_SPACING_S = 0.5
 LIVE_VOTES = 3            # frames that must agree, per face and per matcher
+STALE_FRAMES = 2          # a decision is dropped after this many frames in a row disagree with it
+REACQUIRE_S = 1.0         # a face unseen this long may be someone else: its votes start over
+OTHER_INTERVAL_S = 0.5    # the matchers that do not decide score at most this often (keeps the video fast)
 VOTE_INTERVAL_S = 0.25    # eye-region and face matchers vote at most this often (recordings use 4/s too)
 REC_RATE = 4.0            # frames saved per second while recording a session
 REC_SECONDS = (5, 120)
@@ -191,10 +194,15 @@ def display_frame(frame: np.ndarray, circles: list[tuple[float, float, float, bo
     return view
 
 
-def face_label(result: dict | None) -> tuple[str, str]:
-    """Text and kind of a face's box on the video: the decision, its confidence and the matcher that decided."""
+def face_label(result: dict | None, tentative: dict | None = None) -> tuple[str, str]:
+    """Text and kind of a face's box on the video: the decision, its confidence and the matcher that
+    decided; before the vote, the latest frame's answer with a question mark."""
     if result is None:
-        return "Identifying...", "pending"
+        if tentative is None:
+            return "Identifying...", "pending"
+        who = tentative["name"] if tentative["known"] else "Not registered"
+        pct = f" {round(100 * tentative['confidence'])}%" if tentative["known"] else ""
+        return f"{who}?{pct}", "pending"
     by = M.CLASSES[result["matcher"]].title.split(" (")[0] if result.get("matcher") in M.CLASSES else ""
     if result["known"]:
         return f"{result['name']} {round(100 * result['confidence'])}% - {by}", "known"
@@ -302,7 +310,7 @@ class Engine:
         self._good_times: list[float] = []
         self.history: deque = deque()             # (wall time, distance, eye distances) per identified frame
         self.decisions: deque = deque(maxlen=DECISION_LOG)   # decision changes, newest last
-        self._last_vote: dict[int, float] = {}   # per face: eye-region / face matcher rate limit
+        self._last_vote: dict[tuple[int, str], float] = {}   # (face, matcher): eye-region / face rate limit
         self.faces: dict[int, dict] = {}          # track -> {track, box, result}: every face in view
         self.focus: int | None = None             # the face the side panels follow (None: the largest)
         self.recording: dict | None = None        # session being recorded (worker thread only)
@@ -312,6 +320,7 @@ class Engine:
         self.live_matchers = M.NAMES              # matchers scored live on every face (tests drop "face")
         self.unavailable: dict[str, str] = {}     # matcher -> why it cannot run (face model not downloaded)
         self._voters: dict[tuple[int, str], cam.Voter] = {}   # (face track, matcher) -> its vote
+        self._seen: dict[int, float] = {}         # face track -> when it was last in a frame
         self.calibrated = sess.calibrated(self.rec_root)
 
     # ------------------------------------------------------------ lifecycle
@@ -414,6 +423,12 @@ class Engine:
         ids = [s.track for s in steps]
         if enrollment is not None and enrollment.track not in ids and len(steps) == 1:
             enrollment.track = ids[0]          # the registered face was lost: one face in view takes over
+        for s in steps:     # a face back after a gap may be someone else: its votes start over
+            if now - self._seen.get(s.track, now) > REACQUIRE_S:
+                self._voters = {k: v for k, v in self._voters.items() if k[0] != s.track}
+                with self.lock:
+                    self.faces.pop(s.track, None)
+            self._seen[s.track] = now
         scores = {s.track: self._score_face(s, frame, now) for s in steps} if mode == "identify" else {}
         main = enrollment.track if enrollment is not None else (focus if focus in ids else (ids[0] if ids else None))
         st = next((s for s in steps if s.track == main), None) or cam.Step(None, {}, {}, hint="no_face")
@@ -461,6 +476,8 @@ class Engine:
                     f["matchers"][n] = self._matcher_entry(n, f["matchers"].get(n), ident, d)
                 if s.decision is not None and mode == "identify":
                     f["result"] = self._result_of(s)
+                elif f["matchers"].get(self.settings.matcher, {}).get("state") == "waiting":
+                    f["result"] = None          # the deciding vote went stale
             if not alive:       # nobody in view any more: the next person is offered registration again
                 self.cooldown_until = 0.0
             if st.ident is not None and st.ident.candidate is not None:
@@ -507,20 +524,20 @@ class Engine:
         """Every live matcher on one face, each with its own K-frame vote.
 
         The iris code scores every frame with a good eye; the eye-region and face matchers
-        score at most every VOTE_INTERVAL_S. The Settings matcher's answer becomes the
+        score at most every VOTE_INTERVAL_S when they decide, else every OTHER_INTERVAL_S. The Settings matcher's answer becomes the
         face's decision (s.ident, s.decision). Returns name -> (Identification, Decision | None)."""
         names = [n for n in self.live_matchers if n not in self.unavailable]
-        heavy = s.landmarks is not None and now - self._last_vote.get(s.track, 0.0) >= VOTE_INTERVAL_S
         models = {}
-        if heavy:
-            self._last_vote[s.track] = now
-            for n in names:
-                if n == "iris":
-                    continue
-                try:
-                    models[n] = M.get(n)
-                except Exception as exc:   # face model download failed (offline): show it as unavailable
-                    self.unavailable[n] = f"{type(exc).__name__}: {exc}"
+        for n in names:
+            gap = VOTE_INTERVAL_S if n == self.settings.matcher else OTHER_INTERVAL_S
+            if n == "iris" or s.landmarks is None or now - self._last_vote.get((s.track, n), 0.0) < gap:
+                continue
+            self._last_vote[(s.track, n)] = now
+            try:
+                models[n] = M.get(n)
+            except Exception as exc:   # face model download failed (offline): show it as unavailable
+                self.unavailable[n] = f"{type(exc).__name__}: {exc}"
+        if models:
             x0, y0, x1, y1 = rec.face_box(s.landmarks, frame.shape)
             crop, lm = frame[y0:y1, x0:x1], s.landmarks - np.array([x0, y0], np.float32)
             probes = {n: m.extract(crop, lm) for n, m in models.items()}
@@ -548,13 +565,30 @@ class Engine:
         e["threshold"], e["decides"] = thr, name == self.settings.matcher
         if ident is not None:
             e["latest"] = round(float(ident.distance), 4) if np.isfinite(ident.distance) else None
+            e["latest_name"] = ident.user.name if ident.user else None
+            e["latest_known"] = ident.user is not None
+            e["latest_confidence"] = round(confidence(ident.distance, name, thr), 3)
+            latest = ident.user.id if ident.user else None
+            if d is None and e["state"] in ("known", "unknown"):
+                # the frames no longer agree with the vote: after STALE_FRAMES of them, stop showing it
+                e["disagree"] = e.get("disagree", 0) + 1 if latest != e["user_id"] else 0
+                if e["disagree"] >= STALE_FRAMES:
+                    e.update(state="waiting", name=None, user_id=None, distance=None, confidence=None, disagree=0)
         if d is not None:
+            e["disagree"] = 0
             e.update(state="known" if d.user is not None else "unknown",
                      name=d.user.name if d.user else None, user_id=d.user.id if d.user else None,
                      distance=round(d.distance, 4) if np.isfinite(d.distance) else None,
                      confidence=round(confidence(d.distance, name, thr), 3),
                      candidate=ident.candidate.name if ident is not None and ident.candidate else None)
         return e
+
+    def _tentative(self, f: dict) -> dict | None:
+        """The deciding matcher's answer for the latest frame, shown until the vote decides."""
+        e = f.get("matchers", {}).get(self.settings.matcher)
+        if not e or "latest_known" not in e:
+            return None
+        return {"known": e["latest_known"], "name": e["latest_name"], "confidence": e["latest_confidence"]}
 
     def face_matchers(self, f: dict) -> list[dict]:
         """A face's per-matcher answers in a fixed order, unavailable ones included (caller holds the lock)."""
@@ -706,7 +740,8 @@ class Engine:
                            "known": bool(f["result"] and f["result"]["known"]),
                            "name": f["result"]["name"] if f["result"] else None,
                            "confidence": f["result"]["confidence"] if f["result"] else None,
-                           "decided": f["result"] is not None}
+                           "decided": f["result"] is not None,
+                           "tentative": self._tentative(f)}
                           for t, f in self.faces.items() if "box" in f],
                 "matchers": self.face_matchers(self.faces.get(self.focus, {})),
                 "deciding": self.settings.matcher,
@@ -746,9 +781,19 @@ class Engine:
             for t, f in self.faces.items():
                 if "box" not in f:
                     continue
-                label, kind = ("Registering", "register") if t == reg else face_label(f["result"])
+                label, kind = ("Registering", "register") if t == reg else face_label(f["result"], self._tentative(f))
                 faces.append((f["box"], label, kind, t == (reg if reg is not None else self.focus)))
         return jpeg(display_frame(frame, circles, faces=faces), 75)
+
+    def focus_track(self, track: int) -> int | None:
+        """focus_at() for a face given by its track id."""
+        with self.lock:
+            f = self.faces.get(track)
+            if not f or "box" not in f or not self.frame_size:
+                return None
+            x0, y0, x1, y1 = f["box"]
+            x, y = (x0 + x1) / 2 / self.frame_size[0], (y0 + y1) / 2 / self.frame_size[1]
+        return self.focus_at(x, y)
 
     def focus_at(self, x: float, y: float) -> int | None:
         """Follow the face at (x, y), fractions of the unmirrored frame; while registering, register it.
@@ -1051,8 +1096,9 @@ class SettingsBody(BaseModel):
 
 
 class FocusBody(BaseModel):
-    x: float   # fractions of the unmirrored frame
-    y: float
+    x: float | None = None   # fractions of the unmirrored frame
+    y: float | None = None
+    track: int | None = None  # or a face by its track (the "people in view" chips)
 
 
 class UploadRegisterBody(BaseModel):
@@ -1136,7 +1182,12 @@ def create_app(engine: Engine | None = None, start_engine: bool = True):
 
     @app.post("/api/focus")
     def post_focus(body: FocusBody):
-        track = engine.focus_at(body.x, body.y)
+        if body.track is not None:
+            track = engine.focus_track(body.track)
+        elif body.x is not None and body.y is not None:
+            track = engine.focus_at(body.x, body.y)
+        else:
+            raise HTTPException(400, "give x and y, or track")
         if track is None:
             raise HTTPException(404, "no face there")
         return {"track": track}
