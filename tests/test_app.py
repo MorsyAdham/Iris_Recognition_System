@@ -21,8 +21,11 @@ def capture(code, flip=0.1):
     return Template(code ^ (RNG.random(SHAPE) < flip), RNG.random(SHAPE) < 0.9)
 
 
-def fake_landmarks() -> np.ndarray:
-    """478 points in a face box (150-500, 100-300) with both eyes open (openness 0.33)."""
+FACE_STEP = 600   # x offset between the fake faces of a frame
+
+
+def fake_landmarks(dx: float = 0.0) -> np.ndarray:
+    """478 points in a face box (150-500, 100-300), shifted by dx, with both eyes open (openness 0.33)."""
     lm = np.random.default_rng(0).uniform((150, 100), (500, 300), (478, 2)).astype(np.float32)
     for eye, cx in (("R", 200.0), ("L", 440.0)):
         idx = cam.EYE_LANDMARKS[eye]
@@ -31,13 +34,14 @@ def fake_landmarks() -> np.ndarray:
         ang = np.linspace(np.pi, -np.pi, len(idx["contour"]), endpoint=False)   # eye opening: an ellipse
         lm[list(idx["contour"])] = np.stack([cx + 30 * np.cos(ang), 180 + 10 * np.sin(ang)], axis=1)
         lm[list(idx["lids"])] = [(cx, 170), (cx, 190)]
+    lm[:, 0] += dx
     return lm
 
 
 class FakeSource:
     def __init__(self, index):
         self.index, self.n = index, 0
-        self.frame = np.random.default_rng(1).integers(60, 120, (360, 640, 3), dtype=np.uint8)  # textured
+        self.frame = np.random.default_rng(1).integers(60, 120, (360, 1280, 3), dtype=np.uint8)  # textured, two faces wide
         self.stopped = False
 
     def latest(self):
@@ -62,29 +66,22 @@ def fake_caps(person, failed=()):
 
 
 class FakePipeline(cam.LivePipeline):
-    """LivePipeline whose 'camera' shows `person` (eye -> iris code), or no face when None."""
+    """LivePipeline whose 'camera' shows `person` (eye -> iris code), or `people` side by side,
+    or no face when both are None."""
 
     def __init__(self, db):
         super().__init__(db, tracker=object())
-        self.person = None
+        self.person, self.people, self._shown = None, None, []
 
     def close(self):
         pass
 
-    def step(self, frame, now=None, identify=True):
-        now = time.monotonic() if now is None else now
-        if self.person is None:
-            lost = now - self.last_face > cam.FACE_LOST_S
-            if lost:
-                self.voter.reset()
-            return cam.Step(None, {}, {}, hint="no_face", face_lost=lost)
-        self.last_face = now
-        caps = fake_caps(self.person)
-        landmarks = fake_landmarks()
-        out = cam.Step(landmarks, caps, dict(caps), hint=None)
-        if identify:
-            self.vote(out)
-        return out
+    def detect(self, frame):
+        self._shown = self.people if self.people is not None else ([self.person] if self.person else [])
+        return [fake_landmarks(FACE_STEP * i) for i in range(len(self._shown))]
+
+    def captures(self, frame, landmarks, previous):
+        return fake_caps(self._shown[int(landmarks[:, 0].min() // FACE_STEP)])
 
 
 @pytest.fixture
@@ -328,39 +325,42 @@ def test_camera_released_when_no_page_is_open(tmp_path, monkeypatch):
 
 
 # ----------------------------------------------------------------------------- upload mode
-# Uploaded files carry the person in a 16x16 marker block (survives JPEG): 10 Ann, 20 Bob,
-# 30 Cid, 40 a face whose eyes fail the gate, anything else no face.
+# Uploaded files carry up to two people in 16x16 marker blocks (they survive JPEG), the first at
+# x 0-16, the second at x 16-32: 10 Ann, 20 Bob, 30 Cid, 40 a face whose eyes fail the gate, 0 nobody.
 CID = {"L": iris_code(), "R": iris_code()}
 MARKS = {10: ANN, 20: BOB, 30: CID}
 
 
-def marked_frame(mark: int) -> np.ndarray:
-    frame = np.random.default_rng(1).integers(60, 120, (360, 640, 3), dtype=np.uint8)
+def marked_frame(mark: int, mark2: int = 0) -> np.ndarray:
+    frame = np.random.default_rng(1).integers(60, 120, (360, 1280, 3), dtype=np.uint8)
     frame[:16, :16] = mark
+    frame[:16, 16:32] = mark2
     return frame
 
 
 def fake_capture(frame):
-    mark = int(round(float(frame[2:14, 2:14].mean()) / 10) * 10)
-    if mark == 40:
-        return fake_landmarks(), fake_caps(ANN, failed=["too_far", "blurry"])
-    if mark not in MARKS:
-        return None, {}
-    return fake_landmarks(), fake_caps(MARKS[mark])
+    out = []
+    for i, x in enumerate((0, 16)):
+        mark = int(round(float(frame[2:14, x + 2:x + 14].mean()) / 10) * 10)
+        if mark == 40:
+            out.append((fake_landmarks(FACE_STEP * i), fake_caps(ANN, failed=["too_far", "blurry"])))
+        elif mark in MARKS:
+            out.append((fake_landmarks(FACE_STEP * i), fake_caps(MARKS[mark])))
+    return out
 
 
-def photo(mark: int) -> bytes:
+def photo(mark: int, mark2: int = 0) -> bytes:
     import cv2
-    return cv2.imencode(".png", marked_frame(mark))[1].tobytes()
+    return cv2.imencode(".png", marked_frame(mark, mark2))[1].tobytes()
 
 
-def video(tmp_path, mark: int, n: int = 16, name: str = "v.avi") -> bytes:
+def video(tmp_path, mark: int, n: int = 16, name: str = "v.avi", mark2: int = 0) -> bytes:
     import cv2
     path = tmp_path / name
-    w = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 8.0, (640, 360))
+    w = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 8.0, (1280, 360))
     assert w.isOpened()
     for _ in range(n):
-        w.write(marked_frame(mark))
+        w.write(marked_frame(mark, mark2))
     w.release()
     return path.read_bytes()
 
@@ -386,6 +386,10 @@ def register(client, name: str, files: list[tuple[str, bytes]]):
     return client.post("/api/upload/register", json={"name": name, "ids": ids})
 
 
+def answer(r: dict, k: int = 0) -> dict | None:
+    return r["people"][k]["result"]
+
+
 def test_upload_limits_and_rejections(uploads):
     engine, client = uploads
     lim = client.get("/api/upload/limits").json()
@@ -401,27 +405,47 @@ def test_upload_limits_and_rejections(uploads):
 def test_upload_photo_identify_and_gate_reasons(uploads):
     engine, client = uploads
     r = send(client, "ann.png", photo(10)).json()
-    assert r["kind"] == "photo" and r["users"] == 0 and r["result"]["known"] is False   # no one registered
+    assert r["kind"] == "photo" and r["users"] == 0 and answer(r)["known"] is False   # no one registered
     assert register(client, "Ann", [(f"a{i}.png", photo(10)) for i in range(3)]).status_code == 200
     r = send(client, "ann2.png", photo(10)).json()
-    assert r["result"]["known"] and r["result"]["name"] == "Ann" and r["matchers"]["iris"]["name"] == "Ann"
-    assert r["eyes"]["L"]["good"] and set(r["eyes"]["L"]["images"]) == {"crop", "overlay", "strip"}
+    p = r["people"][0]
+    assert answer(r)["known"] and answer(r)["name"] == "Ann" and p["matchers"]["iris"]["name"] == "Ann"
+    assert p["eyes"]["L"]["good"] and set(p["eyes"]["L"]["images"]) == {"crop", "overlay", "strip"}
     for kind in ("crop", "overlay", "strip"):
-        assert client.get(f"/api/upload/{r['id']}/L/{kind}.jpg").content[:2] == b"\xff\xd8"
+        assert client.get(f"/api/upload/{r['id']}/1L/{kind}.jpg").content[:2] == b"\xff\xd8"
     assert client.get(f"/api/upload/{r['id']}/frame/frame.jpg").status_code == 200
-    assert client.get("/api/upload/nope/L/crop.jpg").status_code == 404
+    assert client.get("/api/upload/nope/1L/crop.jpg").status_code == 404
     r = send(client, "bob.png", photo(20)).json()                    # someone else
-    assert r["result"]["known"] is False and r["result"]["candidate"] == "Ann"
+    assert answer(r)["known"] is False and answer(r)["candidate"] == "Ann"
     r = send(client, "closed.png", photo(40)).json()                 # gate fails: reasons listed
-    assert r["result"] is None and r["frame_list"][0]["reasons"] == ["blurry", "too_far"]
-    assert r["material"] == {"L": 0, "R": 0, "raw": 1}
+    assert answer(r) is None and r["people"][0]["frame_list"][0]["reasons"] == ["blurry", "too_far"]
+    assert r["people"][0]["material"] == {"L": 0, "R": 0, "raw": 1}
     r = send(client, "wall.png", photo(0)).json()                    # no face
-    assert r["result"] is None and r["faces"] == 0 and r["frame_list"][0]["reasons"] == ["no_face"]
+    assert r["people"] == [] and r["faces"] == 0 and r["no_face"] == [0.0]
     # too little material: one photo gives one shot per eye and one face shot
     one = send(client, "b.png", photo(20)).json()["id"]
     r = client.post("/api/upload/register", json={"name": "Bob", "ids": [one]})
     assert r.status_code == 400 and "not enough" in r.json()["detail"]
     assert client.post("/api/upload/register", json={"name": "Bob", "ids": ["gone"]}).status_code == 400
+
+
+def test_upload_group_photo_and_video(uploads, tmp_path):
+    engine, client = uploads
+    register(client, "Ann", [(f"a{i}.png", photo(10)) for i in range(3)])
+    r = send(client, "group.png", photo(10, 20)).json()               # Ann and an unregistered Bob
+    assert [p["person"] for p in r["people"]] == [1, 2]
+    assert answer(r, 0)["name"] == "Ann" and answer(r, 1)["known"] is False
+    assert client.get(f"/api/upload/{r['id']}/2L/crop.jpg").status_code == 200
+    v = send(client, "group.avi", video(tmp_path, 20, n=12, mark2=10)).json()
+    assert len(v["people"]) == 2 and answer(v, 0)["known"] is False and answer(v, 1)["name"] == "Ann"
+    # registering from a group file needs the face picked
+    ids = [send(client, f"g{i}.png", photo(20, 10)).json()["id"] for i in range(3)]
+    r = client.post("/api/upload/register", json={"name": "Bob", "ids": ids})
+    assert r.status_code == 400 and "pick the face" in r.json()["detail"]
+    r = client.post("/api/upload/register", json={"name": "Bob", "ids": [f"{i}:1" for i in ids]})
+    assert r.status_code == 200
+    r = send(client, "bob.png", photo(20)).json()
+    assert answer(r)["name"] == "Bob"
 
 
 def test_upload_video_register_and_identify(uploads, tmp_path):
@@ -432,13 +456,13 @@ def test_upload_video_register_and_identify(uploads, tmp_path):
     register(client, "Ann", [(f"a{i}.png", photo(10)) for i in range(3)])
     v = send(client, "bob2.avi", video(tmp_path, 20, n=12, name="w.avi")).json()
     assert v["kind"] == "video" and v["frames"] == 6                 # 1.5 s at 4 frames/s
-    assert v["result"]["known"] and v["result"]["name"] == "Bob" and v["matchers"]["iris"]["decided"] >= 1
+    assert answer(v)["known"] and answer(v)["name"] == "Bob" and v["people"][0]["matchers"]["iris"]["decided"] >= 1
     v = send(client, "ann.avi", video(tmp_path, 10, n=12, name="x.avi")).json()
-    assert v["result"]["name"] == "Ann"
+    assert answer(v)["name"] == "Ann"
     v = send(client, "cid.avi", video(tmp_path, 30, n=12, name="y.avi")).json()
-    assert v["result"]["known"] is False
+    assert answer(v)["known"] is False
     p = send(client, "bob.png", photo(20)).json()                    # a photo of the video-registered person
-    assert p["result"]["name"] == "Bob"
+    assert answer(p)["name"] == "Bob"
 
 
 def test_settings_shot_counts_drive_registration(uploads, tmp_path):
@@ -452,3 +476,34 @@ def test_settings_shot_counts_drive_registration(uploads, tmp_path):
     client.post("/api/register/cancel")
     r = register(client, "Bob", [("bob.avi", video(tmp_path, 20, n=48))])   # upload registration too
     assert r.json()["eyes"] == {"L": 8, "R": 8} and r.json()["raw"] == 12
+
+
+# ----------------------------------------------------------------------------- several faces live
+
+def test_live_identifies_several_faces(setup):
+    engine, pipeline, client, frames = setup
+    client.post("/api/register/start")
+    frames(ANN, RAW_TARGET)
+    assert client.post("/api/register/save", json={"name": "Ann"}).status_code == 200
+    engine._reset_vote.clear()
+    pipeline.people = [BOB, ANN]                                   # Bob is the first (largest) face
+    s = frames(None, 3)
+    faces = sorted(s["faces"], key=lambda f: f["box"][0])
+    assert len(faces) == 2 and faces[0]["decided"] and not faces[0]["known"] and faces[1]["name"] == "Ann"
+    assert s["result"]["known"] is False and s["prompt"]           # panels follow the first face
+    # click Ann (right half of the frame): the panels follow her
+    assert client.post("/api/focus", json={"x": 0.75, "y": 0.5}).json()["track"] == faces[1]["track"]
+    assert engine.state()["result"]["name"] == "Ann" and not engine.state()["prompt"]
+    assert client.post("/api/focus", json={"x": 0.45, "y": 0.95}).status_code == 404   # no face there
+    assert engine.video_frame()[:2] == b"\xff\xd8"                  # labelled boxes drawn
+    # register Bob while Ann stays in view: only Bob's shots are taken
+    client.post("/api/focus", json={"x": 0.25, "y": 0.5})
+    client.post("/api/register/start")
+    frames(None, RAW_TARGET)
+    assert engine.state()["enrollment"]["track"] == faces[0]["track"]
+    r = client.post("/api/register/save", json={"name": "Bob"})
+    assert r.status_code == 200
+    bob_id = r.json()["id"]
+    from iris.database import Database
+    db = Database(engine.db_root)
+    assert db.identify({e: capture(BOB[e]) for e in "LR"}).user.id == bob_id

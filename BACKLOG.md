@@ -28,9 +28,11 @@ Run every command from the repo root with `.venv\Scripts\python`.
 - Settings: the number of shots per eye for registration, above the current fixed 5 (with the minimum of 3 kept), and the number of raw shots.
 - The upload size and type limits are shown beside the field. Works without a camera.
 
+- Several people at once (user, 2026-12-13), live and in uploads: each face gets its own box, label and vote. A click on a face chooses the one the panels follow and the one registered. A group photo or video gives one result per person.
+
 **Status (2026-12-13):** built and tested; the file checks pass with the face matcher (see CHANGES.md). Open: the live-camera check of an upload-registered user, and the eye-region matcher's false accept of a stranger at its uncalibrated 0.25.
 
-**Accept:** a person registered from uploaded photos, and one registered from an uploaded video, are each identified from a different uploaded photo, from a different video and from the live camera. An uploaded photo of an unregistered person gives Not registered. The shot count from Settings is used by live and upload registration. Tests cover the upload endpoints without a camera.
+**Accept:** two people in view are identified at the same time (live and in an uploaded group photo); a person registered from uploaded photos, and one registered from an uploaded video, are each identified from a different uploaded photo, from a different video and from the live camera. An uploaded photo of an unregistered person gives Not registered. The shot count from Settings is used by live and upload registration. Tests cover the upload endpoints without a camera.
 
 ## S7a. Webcam matchers + analysis page (inserted before S7's live check)
 **Why:** the live test of S7 failed. On webcam iris crops the same eye scores 0.46 across sessions and the left eye against the right also 0.46 (d' about 0, with or without frame stacking, denoising or sharpening): at a ~14 px iris radius in visible light the iris code carries no identity. Only the laptop camera is available. Decision (user, 2026-12-12): add two matchers and compare all three.

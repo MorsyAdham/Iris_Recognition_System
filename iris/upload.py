@@ -4,7 +4,9 @@ A photo is one frame. A video is sampled at VIDEO_RATE frames a second (spread o
 the whole clip when it is longer than VIDEO_MAX_FRAMES allow). Every frame goes through
 the same steps as a camera frame: face landmarks, eye crops, the quality gate (without
 the motion check, which needs consecutive frames), segmentation and encoding, then
-every matcher. A video is decided by the same K-frame vote as the live camera.
+every matcher. Every face in a frame is handled; in a video the faces are followed from
+frame to frame (iris.camera.Tracks) and each person is decided by the same K-frame vote
+as the live camera.
 
 Frames are scaled so their long side is at most MAX_SIDE (the 1080p webcam's), the
 scale the gate thresholds were set on.
@@ -122,13 +124,15 @@ def read_upload(filename: str, data: bytes) -> tuple[str, list[tuple[float, np.n
 
 @dataclass
 class Shot:
-    """What one uploaded frame produced."""
+    """What one face in one uploaded frame produced."""
     t: float
     landmarks: np.ndarray | None
     caps: dict[str, cam.EyeCapture] = field(default_factory=dict)
     face: tuple | None = None        # (face-box crop, landmarks in it): what the eye/face matchers read
     usable: bool = False             # both eyes open: the face crop can be a raw enrollment shot
     thumb: np.ndarray | None = None
+    person: int = 0                  # which person of the upload (numbered from 1)
+    box: tuple | None = None         # landmark extent x0, y0, x1, y1 in the frame
 
     @property
     def good(self) -> dict[str, cam.EyeCapture]:
@@ -141,27 +145,41 @@ class Shot:
         return sorted({r for c in self.caps.values() for r in c.failed})
 
 
-def capture_with(detect, gray_mode: str = cam.GRAY_MODE):
-    """frame -> (landmarks, eye captures), with the gate's motion check off (frames are not consecutive)."""
+def capture_with(detect_all, gray_mode: str = cam.GRAY_MODE):
+    """frame -> [(landmarks, eye captures)] for every face, with the gate's motion check off
+    (uploaded frames are not consecutive)."""
     def capture(frame: np.ndarray):
-        landmarks = detect(frame)
-        if landmarks is None:
-            return None, {}
-        return landmarks, cam.process_frame(frame, landmarks, None, gray_mode, check_motion=False)
+        return [(lm, cam.process_frame(frame, lm, None, gray_mode, check_motion=False))
+                for lm in detect_all(frame)]
     return capture
 
 
-def analyze_frame(capture, frame: np.ndarray, t: float = 0.0) -> Shot:
+def analyze_frame(capture, frame: np.ndarray, t: float = 0.0) -> list[Shot]:
+    """One Shot per face in the frame ([] when there is none)."""
     from .app import face_thumbnail
 
-    landmarks, caps = capture(frame)
-    shot = Shot(t, landmarks, caps)
-    if landmarks is not None:
+    out = []
+    for landmarks, caps in capture(frame):
+        shot = Shot(t, landmarks, caps)
         x0, y0, x1, y1 = rec.face_box(landmarks, frame.shape)
         shot.face = (frame[y0:y1, x0:x1].copy(), landmarks - np.array([x0, y0], np.float32))
         shot.usable = rec.usable(landmarks)
         shot.thumb = face_thumbnail(frame, landmarks)
-    return shot
+        shot.box = tuple(float(v) for v in (*landmarks.min(axis=0), *landmarks.max(axis=0)))
+        out.append(shot)
+    return out
+
+
+def people(frames_shots: list[list[Shot]], times: list[float]) -> dict[int, list[Shot]]:
+    """Group the faces of a photo or video into people, numbered 1, 2, ... in order of appearance.
+    In a video a face joins the person whose face was nearest in an earlier frame (iris.camera.Tracks)."""
+    tracks = cam.Tracks(lost_s=float("inf"))
+    out: dict[int, list[Shot]] = {}
+    for shots, t in zip(frames_shots, times):
+        for (track, _), shot in zip(tracks.update([s.landmarks for s in shots], t), shots):
+            shot.person = track.id
+            out.setdefault(track.id, []).append(shot)
+    return out
 
 
 def identify(shot: Shot, db, names, thresholds: dict[str, float]) -> dict[str, dict]:

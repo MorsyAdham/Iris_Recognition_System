@@ -43,6 +43,7 @@ CROP_SIZE = 280       # crop side after resizing (CASIA images are 280 px high)
 GRAY_MODE = "red"     # red channel or luminance; see CHANGES.md S6 for the experiment
 
 # Quality gate
+MAX_FACES = 4          # faces tracked and identified at once
 MIN_IRIS_PX = 12.0    # iris radius in the full frame
 MIN_SHARPNESS = 60.0  # Laplacian variance of the eye crop at native resolution (no resizing)
 MIN_OPENNESS = 0.20   # lid gap / eye width
@@ -218,20 +219,26 @@ class FaceTracker:
     video=True (the camera) tracks the face from frame to frame; video=False detects
     afresh in every image (uploaded photos, which are unrelated to each other)."""
 
-    def __init__(self, model_path: Path | None = None, video: bool = True):
+    def __init__(self, model_path: Path | None = None, video: bool = True, max_faces: int = MAX_FACES):
         import mediapipe as mp
         from mediapipe.tasks.python import BaseOptions, vision
 
         self._mp = mp
         options = vision.FaceLandmarkerOptions(
             base_options=BaseOptions(model_asset_path=str(ensure_model(model_path or MODEL_PATH))),
-            running_mode=vision.RunningMode.VIDEO if video else vision.RunningMode.IMAGE, num_faces=1,
+            running_mode=vision.RunningMode.VIDEO if video else vision.RunningMode.IMAGE, num_faces=max_faces,
             min_face_detection_confidence=0.5, min_tracking_confidence=0.5)
         self._landmarker = vision.FaceLandmarker.create_from_options(options)
         self._video = video
         self._last_ms = -1
 
     def detect(self, frame_bgr: np.ndarray) -> np.ndarray | None:
+        """The largest face, or None."""
+        faces = self.detect_all(frame_bgr)
+        return faces[0] if faces else None
+
+    def detect_all(self, frame_bgr: np.ndarray) -> list[np.ndarray]:
+        """Every face found, largest first, as (478, 2) pixel coordinates."""
         h, w = frame_bgr.shape[:2]
         scale = min(1.0, DETECT_WIDTH / w)
         small = cv2.resize(frame_bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else frame_bgr
@@ -243,9 +250,9 @@ class FaceTracker:
             result = self._landmarker.detect_for_video(image, ms)
         else:
             result = self._landmarker.detect(image)
-        if not result.face_landmarks or len(result.face_landmarks[0]) < 478:
-            return None
-        return np.array([(p.x * w, p.y * h) for p in result.face_landmarks[0]], dtype=np.float32)
+        faces = [np.array([(p.x * w, p.y * h) for p in f], dtype=np.float32)
+                 for f in (result.face_landmarks or []) if len(f) >= 478]
+        return sorted(faces, key=lambda lm: -float(np.ptp(lm[:, 0])))
 
     def close(self) -> None:
         self._landmarker.close()
@@ -445,7 +452,7 @@ def guidance(caps: dict[str, EyeCapture]) -> str | None:
 
 @dataclass
 class Step:
-    """What one camera frame produced."""
+    """What one face in one camera frame produced."""
     landmarks: np.ndarray | None
     caps: dict[str, EyeCapture]
     good: dict[str, EyeCapture]
@@ -453,45 +460,122 @@ class Step:
     decision: Decision | None = None
     hint: str | None = None
     face_lost: bool = False       # True once no face was seen for FACE_LOST_S
+    track: int = 0                # which tracked face (Tracks) this is
+
+
+def face_extent(landmarks: np.ndarray) -> tuple[float, float, float]:
+    """Center x, center y and width of a face's landmarks."""
+    (x0, y0), (x1, y1) = landmarks.min(axis=0), landmarks.max(axis=0)
+    return (x0 + x1) / 2, (y0 + y1) / 2, max(x1 - x0, 1.0)
+
+
+@dataclass
+class Track:
+    """One face followed from frame to frame, with its own vote."""
+    id: int
+    center: tuple[float, float]
+    width: float
+    last_seen: float
+    voter: Voter
+    previous: dict[str, EyeGeometry] | None = None   # eye geometry of its last frame (motion check)
+
+
+class Tracks:
+    """Follows several faces: each face of a frame joins the nearest track whose face center
+    moved less than MAX_JUMP face widths, else it starts a new one. A track unseen for
+    FACE_LOST_S is dropped (with its vote)."""
+    MAX_JUMP = 0.6
+
+    def __init__(self, votes: int = 3, lost_s: float = FACE_LOST_S):
+        self.votes, self.lost_s = votes, lost_s
+        self.tracks: dict[int, Track] = {}
+        self._next = 1
+
+    def update(self, faces: list[np.ndarray], now: float) -> list[tuple[Track, np.ndarray]]:
+        """(track, landmarks) for each face, in the order given; expires lost tracks."""
+        ext = [face_extent(lm) for lm in faces]
+        pairs = sorted(((np.hypot(cx - t.center[0], cy - t.center[1]) / max(t.width, w), i, t.id)
+                        for i, (cx, cy, w) in enumerate(ext) for t in self.tracks.values()), key=lambda p: p[0])
+        assigned: dict[int, int] = {}
+        used: set[int] = set()
+        for d, i, tid in pairs:
+            if d <= self.MAX_JUMP and i not in assigned and tid not in used:
+                assigned[i] = tid
+                used.add(tid)
+        out = []
+        for i, lm in enumerate(faces):
+            cx, cy, w = ext[i]
+            if i in assigned:
+                t = self.tracks[assigned[i]]
+                t.center, t.width = (cx, cy), w
+            else:
+                t = Track(self._next, (cx, cy), w, now, Voter(self.votes))
+                self.tracks[t.id] = t
+                self._next += 1
+            t.last_seen = now
+            out.append((t, lm))
+        seen = {t.id for t, _ in out}
+        for tid in [tid for tid, t in self.tracks.items() if tid not in seen]:
+            self.tracks[tid].previous = None
+            if now - self.tracks[tid].last_seen > self.lost_s:
+                del self.tracks[tid]
+        return out
+
+    def reset_votes(self) -> None:
+        for t in self.tracks.values():
+            t.voter.reset()
 
 
 class LivePipeline:
-    """Frame -> landmarks -> gated eye captures -> identification -> K-frame vote.
+    """Frame -> every face's landmarks -> gated eye captures -> identification -> per-face K-frame vote.
 
     Shared by `run()` (CLI) and the web app. Not thread-safe: keep one per thread.
     """
 
     def __init__(self, db=None, votes: int = 3, gray_mode: str = GRAY_MODE, tracker=None):
         self.db = db
-        self.voter = Voter(votes)
         self.gray_mode = gray_mode
         self.tracker = tracker or FaceTracker()
-        self.previous: dict[str, EyeGeometry] | None = None
-        self.last_face = 0.0
+        self.tracks = Tracks(votes)
 
-    def step(self, frame: np.ndarray, now: float | None = None, identify: bool = True) -> Step:
+    def detect(self, frame: np.ndarray) -> list[np.ndarray]:
+        if hasattr(self.tracker, "detect_all"):
+            return self.tracker.detect_all(frame)
+        lm = self.tracker.detect(frame)
+        return [] if lm is None else [lm]
+
+    def captures(self, frame: np.ndarray, landmarks: np.ndarray, previous) -> dict[str, EyeCapture]:
+        return process_frame(frame, landmarks, previous, self.gray_mode)
+
+    def steps(self, frame: np.ndarray, now: float | None = None, identify: bool = True) -> list[Step]:
+        """One Step per face in view, largest first ([] when there is none)."""
         now = time.monotonic() if now is None else now
-        landmarks = self.tracker.detect(frame)
-        if landmarks is None:
-            self.previous = None
-            lost = now - self.last_face > FACE_LOST_S
-            if lost:
-                self.voter.reset()
-            return Step(None, {}, {}, hint="no_face", face_lost=lost)
-        self.last_face = now
-        caps = process_frame(frame, landmarks, self.previous, self.gray_mode)
-        self.previous = {e: c.geometry for e, c in caps.items()}
-        good = {e: c for e, c in caps.items() if c.good}
-        out = Step(landmarks, caps, good, hint=guidance(caps))
-        if identify:
-            self.vote(out)
+        out = []
+        for track, landmarks in self.tracks.update(self.detect(frame), now):
+            caps = self.captures(frame, landmarks, track.previous)
+            track.previous = {e: c.geometry for e, c in caps.items()}
+            good = {e: c for e, c in caps.items() if c.good}
+            st = Step(landmarks, caps, good, hint=guidance(caps), track=track.id)
+            if identify:
+                self.vote(st)
+            out.append(st)
         return out
 
+    def step(self, frame: np.ndarray, now: float | None = None, identify: bool = True) -> Step:
+        """The largest face only (the CLI)."""
+        steps = self.steps(frame, now, identify)
+        return steps[0] if steps else Step(None, {}, {}, hint="no_face", face_lost=not self.tracks.tracks)
+
+    def voter(self, track: int) -> Voter | None:
+        t = self.tracks.tracks.get(track)
+        return t.voter if t is not None else None
+
     def vote(self, step: Step) -> Step:
-        """Identify the good eyes of a step and add the result to the vote (no-op without good eyes)."""
-        if step.good and self.db is not None:
+        """Identify the good eyes of a step and add the result to its face's vote (no-op without good eyes)."""
+        voter = self.voter(step.track)
+        if step.good and self.db is not None and voter is not None:
             step.ident = self.db.identify({e: c.template for e, c in step.good.items()})
-            step.decision = self.voter.add(step.ident)
+            step.decision = voter.add(step.ident)
         return step
 
     def close(self) -> None:

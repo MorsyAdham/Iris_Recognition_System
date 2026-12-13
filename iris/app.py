@@ -162,17 +162,39 @@ def face_thumbnail(frame: np.ndarray, landmarks: np.ndarray, size: int = 160) ->
     return crop
 
 
+LABEL_COLORS = {"known": (88, 209, 48), "unknown": (10, 159, 255), "pending": (200, 200, 200),
+                "register": (255, 132, 10)}   # BGR: green, orange, grey, blue
+
+
 def display_frame(frame: np.ndarray, circles: list[tuple[float, float, float, bool]],
-                  width: int = VIDEO_WIDTH) -> np.ndarray:
-    """Downscaled, mirrored frame with the iris circles drawn (green = passed the gate)."""
+                  width: int = VIDEO_WIDTH, faces: list[tuple] = (), mirror: bool = True) -> np.ndarray:
+    """Downscaled (mirrored) frame with the iris circles (green = passed the gate) and, for each
+    face in `faces` = [(box x0 y0 x1 y1, label, kind, selected)], a labelled box."""
     scale = width / frame.shape[1]
     view = cv2.resize(frame, (width, round(frame.shape[0] * scale)), interpolation=cv2.INTER_AREA)
-    view = cv2.flip(view, 1)
+    if mirror:
+        view = cv2.flip(view, 1)
+    fx = (lambda x: round(width - x * scale)) if mirror else (lambda x: round(x * scale))
     for x, y, r, good in circles:
-        center = (round(width - x * scale), round(y * scale))
-        cv2.circle(view, center, max(2, round(r * scale)), (120, 200, 90) if good else (80, 170, 235),
-                   2, cv2.LINE_AA)
+        cv2.circle(view, (fx(x), round(y * scale)), max(2, round(r * scale)),
+                   (120, 200, 90) if good else (80, 170, 235), 2, cv2.LINE_AA)
+    for (x0, y0, x1, y1), label, kind, selected in faces:
+        a, b = sorted((fx(x0), fx(x1)))
+        top, bottom = round(y0 * scale), round(y1 * scale)
+        color = LABEL_COLORS.get(kind, LABEL_COLORS["pending"])
+        cv2.rectangle(view, (a, top), (b, bottom), color, 3 if selected else 1, cv2.LINE_AA)
+        (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.55, 1)
+        ty = max(th + 8, top)
+        cv2.rectangle(view, (a, ty - th - 8), (a + tw + 10, ty), color, -1)
+        cv2.putText(view, label, (a + 5, ty - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (20, 20, 20), 1, cv2.LINE_AA)
     return view
+
+
+def face_label(result: dict | None) -> tuple[str, str]:
+    """Text and kind of a face's box on the video."""
+    if result is None:
+        return "...", "pending"
+    return (result["name"], "known") if result["known"] else ("Not registered", "unknown")
 
 
 # ----------------------------------------------------------------------------- engine
@@ -185,12 +207,14 @@ class Enrollment:
     previews: dict[str, list] = field(default_factory=lambda: {e: [] for e in EYES})  # JPEG per shot
     raw: list = field(default_factory=list)   # (face crop, landmarks) for the eye-region and face matchers
     raw_last: float = 0.0
+    track: int | None = None                  # the face being registered (None: click one)
+    lost: bool = False                        # that face is not in view
     target: int = ENROLL_TARGET               # from Settings
     raw_target: int = RAW_TARGET
 
     def progress(self) -> dict:
         counts = {e: len(v) for e, v in self.shots.items()}
-        return {"counts": counts, "target": self.target, "min": MIN_CAPTURES,
+        return {"counts": counts, "target": self.target, "min": MIN_CAPTURES, "track": self.track, "lost": self.lost,
                 "raw": len(self.raw), "raw_target": self.raw_target,
                 "ready": any(n >= MIN_CAPTURES for n in counts.values()) or len(self.raw) >= MIN_RAW,
                 "complete": all(n >= self.target for n in counts.values()) and len(self.raw) >= self.raw_target}
@@ -241,7 +265,7 @@ class Engine:
         self._open_source = open_source or (lambda idx: cam.Camera(idx).start())
         self._make_pipeline = make_pipeline or (lambda db: cam.LivePipeline(db))
         # upload mode: frame -> (landmarks, eye captures), with its own face tracker in image mode
-        self._make_capture = make_capture or (lambda: up.capture_with(cam.FaceTracker(video=False).detect))
+        self._make_capture = make_capture or (lambda: up.capture_with(cam.FaceTracker(video=False).detect_all))
         self._upload_capture = None
         self.upload_lock = threading.Lock()   # one upload is analysed at a time
         self.uploads: OrderedDict[str, dict] = OrderedDict()
@@ -274,7 +298,9 @@ class Engine:
         self._good_times: list[float] = []
         self.history: deque = deque()             # (wall time, distance, eye distances) per identified frame
         self.decisions: deque = deque(maxlen=DECISION_LOG)   # decision changes, newest last
-        self._last_vote = 0.0
+        self._last_vote: dict[int, float] = {}   # per face: eye-region / face matcher rate limit
+        self.faces: dict[int, dict] = {}          # track -> {track, box, result}: every face in view
+        self.focus: int | None = None             # the face the side panels follow (None: the largest)
         self.recording: dict | None = None        # session being recorded (worker thread only)
         self.job: dict | None = None              # published: recording or analysis progress
         self._job_thread: threading.Thread | None = None
@@ -356,7 +382,7 @@ class Engine:
             last_n = n
             if self._reset_vote.is_set():
                 self._reset_vote.clear()
-                pipeline.voter.reset()
+                pipeline.tracks.reset_votes()
             try:
                 self._process(pipeline, frame, time.monotonic())
             except Exception as exc:  # keep the worker alive; show the error on the page
@@ -368,33 +394,42 @@ class Engine:
     # ------------------------------------------------------------ one frame
 
     def _process(self, pipeline, frame: np.ndarray, now: float) -> None:
+        """Every face in view is identified and voted on; the side panels follow one of them
+        (the face clicked in the video, else the largest; while registering, the one being registered)."""
         with self.lock:
-            mode = self.mode
-        st = pipeline.step(frame, now, identify=False)
+            mode, focus = self.mode, self.focus
+            enrollment = self.enrollment if mode == "register" else None
+        steps = pipeline.steps(frame, now, identify=False)
+        ids = [s.track for s in steps]
+        if enrollment is not None and enrollment.track not in ids and len(steps) == 1:
+            enrollment.track = ids[0]          # the registered face was lost: one face in view takes over
         if mode == "identify":
-            if self.settings.matcher == "iris":
-                with self.db_lock:
-                    pipeline.vote(st)
-            elif st.landmarks is not None and now - self._last_vote >= VOTE_INTERVAL_S:
-                self._last_vote = now
-                self._vote_matcher(pipeline, st, frame)
+            for s in steps:
+                if self.settings.matcher == "iris":
+                    with self.db_lock:
+                        pipeline.vote(s)
+                elif s.landmarks is not None and now - self._last_vote.get(s.track, 0.0) >= VOTE_INTERVAL_S:
+                    self._last_vote[s.track] = now
+                    self._vote_matcher(pipeline, s, frame)
+        main = enrollment.track if enrollment is not None else (focus if focus in ids else (ids[0] if ids else None))
+        st = next((s for s in steps if s.track == main), None) or cam.Step(None, {}, {}, hint="no_face")
         if self.recording is not None:
             self._record(frame, st, now)
         raw = None
-        if mode == "register" and st.landmarks is not None and rec.usable(st.landmarks) \
+        if enrollment is not None and st.landmarks is not None and rec.usable(st.landmarks) \
                 and not any("moving" in c.failed for c in st.caps.values()):
             x0, y0, x1, y1 = rec.face_box(st.landmarks, frame.shape)
             raw = (frame[y0:y1, x0:x1].copy(), st.landmarks - np.array([x0, y0], np.float32))
         images = {(e, k): v for e, c in st.good.items() for k, v in eye_images(c).items()}
         snapshot = jpeg(display_frame(frame, [], 480)) if st.good else None
         thumb = (face_thumbnail(frame, st.landmarks)
-                 if st.good and mode == "register" and self.enrollment is not None
-                 and self.enrollment.thumb is None else None)
+                 if st.good and enrollment is not None and enrollment.thumb is None else None)
+        alive = set(pipeline.tracks.tracks)
 
         with self.lock:
             self.seq += 1
             self.frame_size = (frame.shape[1], frame.shape[0])
-            self.circles = [(*c.geometry.center, c.geometry.radius, c.good) for c in st.caps.values()]
+            self.circles = [(*c.geometry.center, c.geometry.radius, c.good) for s in steps for c in s.caps.values()]
             self.hint = st.hint
             self.images.update(images)
             for e in st.good:
@@ -408,55 +443,70 @@ class Engine:
                 self._good_times = [t for t in self._good_times if now - t < 1.0] + [now]
             if self.status == "error":
                 self.status, self.message = "running", ""
-            if st.face_lost:
-                self.result, self.prompt, self.cooldown_until = None, False, 0.0
+            if mode == "identify" and self.focus == focus:   # unless a click changed it meanwhile
+                self.focus = main
+            elif mode == "identify":
+                main = self.focus
+            # per-face answers (drawn on the video), kept while the face's track lives
+            self.faces = {tid: f for tid, f in self.faces.items() if tid in alive}
+            for s in steps:
+                f = self.faces.setdefault(s.track, {"track": s.track, "result": None})
+                f["box"] = [round(float(v), 1) for v in (*s.landmarks.min(axis=0), *s.landmarks.max(axis=0))]
+                if s.decision is not None and mode == "identify":
+                    f["result"] = self._result_of(s)
+            if not alive:       # nobody in view any more: the next person is offered registration again
+                self.cooldown_until = 0.0
             if st.ident is not None and st.ident.candidate is not None:
                 wall = time.time()
                 self.history.append((wall, round(st.ident.distance, 4),
                                      {e: round(v, 4) for e, v in st.ident.eyes.items()}))
                 while self.history and wall - self.history[0][0] > HISTORY_S:
                     self.history.popleft()
-            if mode == "register" and self.enrollment is not None:
-                if thumb is not None:
-                    self.enrollment.thumb = thumb
-                self.enrollment.add(st.good, now)
-                self.enrollment.add_raw(raw, now)
-            elif st.decision is not None:
-                d = st.decision
-                ident = st.ident
-                cand = ident.candidate if ident is not None else None
-                self.result = {
-                    "known": d.user is not None,
-                    "user_id": d.user.id if d.user else None,
-                    "name": d.user.name if d.user else None,
-                    "distance": round(d.distance, 4) if np.isfinite(d.distance) else None,
-                    "confidence": round(confidence(d.distance, self.settings.matcher,
-                                                   self.settings.active_threshold), 3),
-                    "threshold": self.settings.active_threshold,
-                    "matcher": self.settings.matcher,
-                    "eyes": {e: round(v, 4) for e, v in (ident.eyes if ident else {}).items()},
-                    "candidate": cand.name if cand is not None else None,
-                    "has_thumb": bool(d.user) and (self.db.root / "users" / d.user.id / "thumb.png").exists(),
-                    "votes": d.votes,
-                    "at": time.time(),
-                }
-                self._log_decision(self.result)
-                if d.user is not None:
-                    self.prompt = False
-                elif now >= self.cooldown_until:
-                    self.prompt = True
+            if enrollment is not None:
+                enrollment.lost = st.landmarks is None
+                if st.landmarks is not None:
+                    if thumb is not None:
+                        enrollment.thumb = thumb
+                    enrollment.add(st.good, now)
+                    enrollment.add_raw(raw, now)
+            else:
+                self.result = self.faces.get(main, {}).get("result")
+                if st.decision is not None and self.result is not None:
+                    self._log_decision(self.result)
+                self.prompt = bool(self.result and not self.result["known"] and now >= self.cooldown_until)
+
+    def _result_of(self, st) -> dict:
+        """Result card of a face's latest decision."""
+        d, ident = st.decision, st.ident
+        cand = ident.candidate if ident is not None else None
+        return {
+            "track": st.track,
+            "known": d.user is not None,
+            "user_id": d.user.id if d.user else None,
+            "name": d.user.name if d.user else None,
+            "distance": round(d.distance, 4) if np.isfinite(d.distance) else None,
+            "confidence": round(confidence(d.distance, self.settings.matcher, self.settings.active_threshold), 3),
+            "threshold": self.settings.active_threshold,
+            "matcher": self.settings.matcher,
+            "eyes": {e: round(v, 4) for e, v in (ident.eyes if ident else {}).items()},
+            "candidate": cand.name if cand is not None else None,
+            "has_thumb": bool(d.user) and (self.db.root / "users" / d.user.id / "thumb.png").exists(),
+            "votes": d.votes,
+            "at": time.time(),
+        }
 
     def _vote_matcher(self, pipeline, st, frame: np.ndarray) -> None:
-        """Identify one frame with the eye-region or face matcher and add it to the vote."""
+        """Identify one face with the eye-region or face matcher and add it to that face's vote."""
         m = M.get(self.settings.matcher)
         # the same face-box crop as registration and recorded sessions (and YuNet then runs on the crop)
         x0, y0, x1, y1 = rec.face_box(st.landmarks, frame.shape)
         probe = m.extract(frame[y0:y1, x0:x1], st.landmarks - np.array([x0, y0], np.float32))
-        if not probe:
+        voter = pipeline.voter(st.track)
+        if not probe or voter is None:
             return
         with self.db_lock:
             st.ident = self.db.identify_with(m, probe, self.settings.active_threshold)
-        st.decision = pipeline.voter.add(st.ident)
+        st.decision = voter.add(st.ident)
 
     # ------------------------------------------------------------ sessions
 
@@ -593,6 +643,12 @@ class Engine:
                 "good_per_s": len([t for t in self._good_times if now - t < 1.0]),
                 "snapshot_at": self.snapshot_at,
                 "result": self.result,
+                "faces": [{"track": t, "box": f["box"], "focused": t == self.focus,
+                           "known": bool(f["result"] and f["result"]["known"]),
+                           "name": f["result"]["name"] if f["result"] else None,
+                           "decided": f["result"] is not None}
+                          for t, f in self.faces.items() if "box" in f],
+                "focus": self.focus,
                 "prompt": self.prompt,
                 "mode": self.mode,
                 "enrollment": self.enrollment.progress() if self.enrollment else None,
@@ -622,7 +678,44 @@ class Engine:
             return None
         with self.lock:
             circles = list(self.circles)
-        return jpeg(display_frame(frame, circles), 75)
+            reg = self.enrollment.track if self.mode == "register" and self.enrollment else None
+            faces = []
+            for t, f in self.faces.items():
+                if "box" not in f:
+                    continue
+                label, kind = ("Registering", "register") if t == reg else face_label(f["result"])
+                faces.append((f["box"], label, kind, t == (reg if reg is not None else self.focus)))
+        if len(faces) == 1 and reg is None:
+            faces = []   # one person: the result card says it all, no box needed
+        return jpeg(display_frame(frame, circles, faces=faces), 75)
+
+    def focus_at(self, x: float, y: float) -> int | None:
+        """Follow the face at (x, y), fractions of the unmirrored frame; while registering, register it.
+        Returns the chosen track, or None when no face is there."""
+        with self.lock:
+            if not self.frame_size:
+                return None
+            px, py = x * self.frame_size[0], y * self.frame_size[1]
+            best, best_d = None, float("inf")
+            for t, f in self.faces.items():
+                if "box" not in f:
+                    continue
+                x0, y0, x1, y1 = f["box"]
+                d = np.hypot(px - (x0 + x1) / 2, py - (y0 + y1) / 2) / max(x1 - x0, 1.0)
+                inside = x0 <= px <= x1 and y0 <= py <= y1
+                if (inside or d < 0.8) and d < best_d:
+                    best, best_d = t, d
+            if best is None:
+                return None
+            if self.mode == "register" and self.enrollment is not None:
+                if self.enrollment.track != best:
+                    keep = (self.enrollment.target, self.enrollment.raw_target)
+                    self.enrollment = Enrollment(track=best, target=keep[0], raw_target=keep[1])
+            else:
+                self.focus = best
+                self.result = r = self.faces[best]["result"]
+                self.prompt = bool(r and not r["known"] and time.monotonic() >= self.cooldown_until)
+            return best
 
     # ------------------------------------------------------------ commands
 
@@ -633,8 +726,11 @@ class Engine:
 
     def start_registration(self) -> None:
         with self.lock:
+            # the face the panels follow is the one registered; with no face yet, the first one to appear
+            track = self.focus if self.focus in self.faces else None
             self.mode, self.prompt, self.result = "register", False, None
-            self.enrollment = Enrollment(target=self.settings.enroll_shots, raw_target=self.settings.raw_shots)
+            self.enrollment = Enrollment(track=track, target=self.settings.enroll_shots,
+                                         raw_target=self.settings.raw_shots)
 
     def cancel_registration(self) -> None:
         with self.lock:
@@ -715,7 +811,8 @@ class Engine:
     # ------------------------------------------------------------ upload mode
 
     def upload(self, filename: str, data: bytes) -> dict:
-        """Analyse an uploaded photo or video: gate report, every matcher's answer, the result card.
+        """Analyse an uploaded photo or video: for each person in it, the gate report, every
+        matcher's answer and the result card.
 
         Raises ValueError (bad type, size, unreadable file). The analysis is kept under the
         returned id for its images and for register_upload()."""
@@ -723,70 +820,87 @@ class Engine:
         with self.upload_lock:
             if self._upload_capture is None:
                 self._upload_capture = self._make_capture()
-            shots = [up.analyze_frame(self._upload_capture, f, t) for t, f in frames]
+            per_frame = [up.analyze_frame(self._upload_capture, f, t) for t, f in frames]
+        groups = up.people(per_frame, [t for t, _ in frames])
         active = self.settings.matcher
         names = tuple(dict.fromkeys((*self.analysis_matchers, active)))
         thresholds = {n: self.settings.threshold_for(n) for n in M.NAMES}
-        with self.db_lock:
-            answers = [up.identify(s, self.db, names, thresholds) for s in shots]
-            result = self._upload_result(kind, shots, answers, active)
-            n_users = len(self.db.users)
-
-        # the frame whose panels are shown: most eyes through the gate, then agreeing with the result
-        want = result["user_id"] if result else None
-        show = max(range(len(shots)), key=lambda i: (len(shots[i].good), shots[i].landmarks is not None,
-                                                     (answers[i].get(active) or {}).get("user_id") == want, -i))
-        shot, frame = shots[show], frames[show][1]
-        images = {(e, k): v for e, c in shot.caps.items() for k, v in eye_images(c).items()}
-        circles = [(*c.geometry.center, c.geometry.radius, c.good) for c in shot.caps.values()]
-        images[("frame", "frame")] = jpeg(cv2.flip(display_frame(frame, circles, 480), 1))   # unmirrored
-
-        usable = [i for i, s in enumerate(shots) if s.usable and s.face is not None]
-        material = {
-            "iris": {e: [s.caps[e].template for s in shots if e in s.good] for e in EYES},
-            "raw": [shots[i].face for i in sess.spread(usable, up.KEEP_RAW)],
-            "thumb": next((s.thumb for s in shots if s.thumb is not None and s.good),
-                          next((s.thumb for s in shots if s.thumb is not None), None)),
-        }
         uid = uuid.uuid4().hex[:12]
+        images, materials, persons = {}, {}, []
+        with self.db_lock:
+            n_users = len(self.db.users)
+            for pid, shots in groups.items():
+                answers = [up.identify(s, self.db, names, thresholds) for s in shots]
+                result = self._upload_result(kind, answers, active)
+                want = result["user_id"] if result else None
+                show = max(range(len(shots)), key=lambda i: (len(shots[i].good),
+                           (answers[i].get(active) or {}).get("user_id") == want, -i))
+                shot = shots[show]
+                for e, c in shot.caps.items():
+                    for k, v in eye_images(c).items():
+                        images[(f"{pid}{e}", k)] = v
+                usable = [i for i, s in enumerate(shots) if s.usable and s.face is not None]
+                materials[pid] = {
+                    "iris": {e: [s.caps[e].template for s in shots if e in s.good] for e in EYES},
+                    "raw": [shots[i].face for i in sess.spread(usable, up.KEEP_RAW)],
+                    "thumb": next((s.thumb for s in shots if s.good), shots[0].thumb),
+                }
+                persons.append({
+                    "person": pid, "frames": len(shots), "label": None,
+                    "eyes": {e: {"good": c.good, "failed": list(c.failed),
+                                 "scores": {k: (None if v is None else round(float(v), 3)) for k, v in c.scores.items()},
+                                 "images": [k for (part, k) in images if part == f"{pid}{e}"]}
+                             for e, c in shot.caps.items()},
+                    "frame_list": [{"t": s.t, "usable": s.usable, "reasons": s.reasons(),
+                                    "eyes": {e: {"good": c.good, "failed": list(c.failed)} for e, c in s.caps.items()}}
+                                   for s in shots],
+                    "material": {"L": len(materials[pid]["iris"]["L"]), "R": len(materials[pid]["iris"]["R"]),
+                                 "raw": len(materials[pid]["raw"])},
+                    "matchers": {n: self._summary(kind, answers, n) for n in names},
+                    "result": result,
+                })
+        # the frame shown: the one with the most people, each boxed with their number and answer
+        best = max(range(len(frames)), key=lambda i: (len(per_frame[i]), -i))
+        by_pid = {p["person"]: p for p in persons}
+        boxes = []
+        for s in per_frame[best]:
+            r = by_pid[s.person]["result"]
+            text, kind_ = face_label(r)
+            boxes.append((s.box, f"{s.person}: {text}" if len(persons) > 1 else text,
+                          kind_ if r is not None else "pending", False))
+        circles = [(*c.geometry.center, c.geometry.radius, c.good) for s in per_frame[best] for c in s.caps.values()]
+        images[("frame", "frame")] = jpeg(display_frame(frames[best][1], circles, 480, boxes, mirror=False))
         report = {
-            "id": uid, "file": filename, "kind": kind, "frames": len(shots), "shown": show,
+            "id": uid, "file": filename, "kind": kind, "frames": len(frames),
             "seconds": frames[-1][0] if kind == "video" else None,
-            "faces": sum(s.landmarks is not None for s in shots),
-            "eyes": {e: {"good": c.good, "failed": list(c.failed),
-                         "scores": {k: (None if v is None else round(float(v), 3)) for k, v in c.scores.items()},
-                         "images": [k for (ee, k) in images if ee == e]}
-                     for e, c in shot.caps.items()},
-            "frame_list": [{"t": s.t, "face": s.landmarks is not None, "usable": s.usable,
-                            "eyes": {e: {"good": c.good, "failed": list(c.failed)} for e, c in s.caps.items()},
-                            "reasons": s.reasons()} for s in shots],
-            "material": {"L": len(material["iris"]["L"]), "R": len(material["iris"]["R"]),
-                         "raw": len(material["raw"])},
-            "matchers": {n: self._summary(kind, answers, n) for n in names},
-            "matcher": active, "threshold": self.settings.active_threshold,
-            "result": result, "users": n_users, "calibrated": self.calibrated,
+            "faces": sum(bool(x) for x in per_frame),
+            "no_face": [t for (t, _), x in zip(frames, per_frame) if not x],
+            "people": persons, "matcher": active, "threshold": self.settings.active_threshold,
+            "users": n_users, "calibrated": self.calibrated,
         }
         with self.lock:
-            self.uploads[uid] = {"images": images, "material": material, "file": filename}
+            self.uploads[uid] = {"images": images, "material": materials, "file": filename}
             while len(self.uploads) > UPLOAD_KEEP:
                 self.uploads.popitem(last=False)
         return report
 
     @staticmethod
     def _summary(kind: str, answers: list[dict], name: str) -> dict | None:
-        """One matcher's answer for an upload: the photo's, or the video's vote."""
+        """One matcher's answer for one person of an upload: the photo's, or the video's vote."""
         per = [a.get(name) for a in answers]
         if kind == "photo":
             return per[0]
         v = up.vote(per)
-        hits = [a for a in per if a is not None and a["user_id"] == v["user_id"]] if v["final"] else []
+        if not v["final"]:
+            return {**v, "known": False}
+        hits = [a for a in per if a is not None and a["user_id"] == v["user_id"]]
         dists = [a["distance"] for a in hits if a["distance"] is not None]
         return {**v, "known": v["user_id"] is not None,
                 "name": hits[0]["name"] if hits and v["user_id"] else None,
                 "distance": round(float(np.mean(dists)), 4) if dists else None,
-                "candidate": hits[0]["candidate"] if hits else None} if v["final"] else {**v, "known": False}
+                "candidate": hits[0]["candidate"] if hits else None}
 
-    def _upload_result(self, kind: str, shots, answers: list[dict], matcher: str) -> dict | None:
+    def _upload_result(self, kind: str, answers: list[dict], matcher: str) -> dict | None:
         """The result card for the active matcher, in the live card's format (None: no decision)."""
         s = self._summary(kind, answers, matcher)
         if s is None or (kind == "video" and not s["final"]):
@@ -808,20 +922,32 @@ class Engine:
                 "has_thumb": bool(user) and (self.db.root / "users" / user.id / "thumb.png").exists(),
                 "votes": s.get("agree", 1), "at": time.time()}
 
-    def upload_image(self, upload_id: str, eye: str, kind: str) -> bytes | None:
+    def upload_image(self, upload_id: str, part: str, kind: str) -> bytes | None:
         with self.lock:
             u = self.uploads.get(upload_id)
-            return u["images"].get((eye, kind)) if u else None
+            return u["images"].get((part, kind)) if u else None
 
     def register_upload(self, name: str, ids: list[str]):
-        """Enroll the material of analysed uploads under name, with the Settings shot counts."""
+        """Enroll people of analysed uploads under name, with the Settings shot counts.
+
+        ids are "<upload id>:<person>", or a bare upload id when the file shows one person."""
+        items = []
         with self.lock:
-            missing = [i for i in ids if i not in self.uploads]
-            items = [self.uploads[i]["material"] for i in ids if i in self.uploads]
-        if missing:
-            raise ValueError("some uploads are no longer in memory: upload the files again")
+            for ref in ids:
+                uid, _, person = ref.partition(":")
+                u = self.uploads.get(uid)
+                if u is None:
+                    raise ValueError("some uploads are no longer in memory: upload the files again")
+                mats = u["material"]
+                if not person:
+                    if len(mats) != 1:
+                        raise ValueError(f"{u['file']} shows {len(mats)} people: pick the face to register")
+                    person = str(next(iter(mats)))
+                if not person.isdigit() or int(person) not in mats:
+                    raise ValueError(f"{u['file']} has no person {person}")
+                items.append(mats[int(person)])
         if not items:
-            raise ValueError("no file uploaded")
+            raise ValueError("no face picked")
         captures = {}
         for e in EYES:
             pool = [t for m in items for t in m["iris"][e]]
@@ -852,6 +978,11 @@ class SettingsBody(BaseModel):
     matcher: str | None = None
     enroll_shots: int | None = None
     raw_shots: int | None = None
+
+
+class FocusBody(BaseModel):
+    x: float   # fractions of the unmirrored frame
+    y: float
 
 
 class UploadRegisterBody(BaseModel):
@@ -932,6 +1063,13 @@ def create_app(engine: Engine | None = None, start_engine: bool = True):
                 await asyncio.sleep(1 / VIDEO_FPS)
         return StreamingResponse(frames(), media_type="multipart/x-mixed-replace; boundary=frame",
                                  headers=no_store)
+
+    @app.post("/api/focus")
+    def post_focus(body: FocusBody):
+        track = engine.focus_at(body.x, body.y)
+        if track is None:
+            raise HTTPException(404, "no face there")
+        return {"track": track}
 
     @app.post("/api/prompt/dismiss")
     def post_dismiss():
@@ -1059,11 +1197,12 @@ def create_app(engine: Engine | None = None, start_engine: bool = True):
         except ValueError as exc:
             raise HTTPException(413 if "limit" in str(exc) else 400, str(exc))
 
-    @app.get("/api/upload/{upload_id}/{eye}/{kind}.jpg")
-    def get_upload_image(upload_id: str, eye: str, kind: str):
-        if eye not in (*EYES, "frame") or kind not in ("crop", "overlay", "strip", "frame"):
+    @app.get("/api/upload/{upload_id}/{part}/{kind}.jpg")
+    def get_upload_image(upload_id: str, part: str, kind: str):
+        # part: "frame", or a person number and an eye ("1L")
+        if kind not in ("crop", "overlay", "strip", "frame"):
             raise HTTPException(404)
-        return jpg(engine.upload_image(upload_id, eye, kind))
+        return jpg(engine.upload_image(upload_id, part, kind))
 
     @app.post("/api/upload/register")
     def post_upload_register(body: UploadRegisterBody):

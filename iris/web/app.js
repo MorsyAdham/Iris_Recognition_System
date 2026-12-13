@@ -91,7 +91,8 @@ function renderStatus(s) {
   const line = $("#status-line");
   if (s.status === "running") {
     const size = s.frame_size ? ` · ${s.frame_size[0]}×${s.frame_size[1]}` : "";
-    setHTML(line, `Camera <b>${s.camera}</b>${size} · <b>${s.users}</b> registered · threshold <b>${fmt(s.threshold)}</b>`);
+    const many = s.faces && s.faces.length > 1 ? ` · <b>${s.faces.length}</b> faces: click one to follow it` : "";
+    setHTML(line, `Camera <b>${s.camera}</b>${size} · <b>${s.users}</b> registered · threshold <b>${fmt(s.threshold)}</b>${many}`);
   } else {
     setText(line, { starting: "Starting", idle: "Reconnecting the camera", searching: "Looking for a camera", no_camera: "No camera", error: "Error" }[s.status] || s.status);
   }
@@ -376,7 +377,8 @@ function renderRegister(s) {
       }
     });
   }
-  setText($("#reg-title"), p.complete ? "All shots taken" : p.ready ? "Enough to save" : "Look at the camera");
+  const pickFace = p.track === null || (p.lost && s.faces.length > 1);
+  setText($("#reg-title"), pickFace ? "Click the person to register" : p.complete ? "All shots taken" : p.ready ? "Enough to save" : "Look at the camera");
   const hint = stableHint(s.hint);
   const [h1, h2] = hint === null ? ["Good, keep looking at the camera", ""] : HINTS[hint] || ["Hold still", ""];
   setText($("#reg-hint"), p.complete ? "Type the name and save." : `${h1}${h2 ? `. ${h2}` : ""}`);
@@ -866,6 +868,7 @@ async function handleFiles(files) {
       const body = await res.json().catch(() => null);
       if (!res.ok) throw new Error((body && body.detail) || `${res.status} ${res.statusText}`);
       upItems.unshift(body);
+      if (body.people.length === 1) upPicked.add(`${body.id}:${body.people[0].person}`);
     } catch (err) {
       upItems.unshift({ error: err.message, file: f.name });
     }
@@ -880,27 +883,26 @@ const drop = $("#drop");
 ["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (ev) => { ev.preventDefault(); drop.classList.add("over"); }));
 ["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (ev) => { ev.preventDefault(); drop.classList.remove("over"); }));
 drop.addEventListener("drop", (ev) => handleFiles(ev.dataTransfer.files));
-$("#up-clear").addEventListener("click", () => { upItems = []; renderUploads(); });
+$("#up-clear").addEventListener("click", () => { upItems = []; upPicked.clear(); renderUploads(); });
 
 const reasonsText = (rs) => rs.map((r) => (r === "no_face" ? "No face found" : failLabel(r))).join(", ");
 
-function upAnswer(r) {
-  const res = r.result;
+function upAnswer(r, p) {
+  const res = p.result;
   if (upTask === "register") {
-    const m = r.material;
-    const parts = [`left ${m.L}`, `right ${m.R}`].join(", ");
+    const m = p.material;
     const nothing = !m.L && !m.R && !m.raw;
     return `<p class="result-label">Material for registration</p>
       <p class="result-name${nothing ? " muted-name" : ""}">${nothing ? "Nothing usable" : `${m.L + m.R} iris, ${m.raw} face`}</p>
-      <p class="result-sub">Iris shots ${parts}; face shots ${m.raw}.</p>`;
+      <p class="result-sub">Iris shots left ${m.L}, right ${m.R}; face shots ${m.raw}.</p>`;
   }
   const calib = r.calibrated ? "" : ' <span class="pill warn">uncalibrated</span>';
   if (!res) {
-    const f = r.frame_list;
+    const f = p.frame_list;
     let why;
-    if (r.kind === "photo") why = f[0].reasons.length ? reasonsText(f[0].reasons) : "No matcher could read this photo";
+    if (r.kind === "photo") why = f[0].reasons.length ? reasonsText(f[0].reasons) : "No matcher could read this face";
     else {
-      const v = r.matchers[r.matcher];
+      const v = p.matchers[r.matcher];
       why = v && v.usable ? `${v.usable} usable frames, but never 3 in a row that agree`
         : `No usable frame: ${reasonsText([...new Set(f.flatMap((x) => x.reasons))]) || "none passed"}`;
     }
@@ -920,23 +922,23 @@ function upAnswer(r) {
       : "No enrolled shot to compare with."}</p>`;
 }
 
-function upEyes(r) {
-  return EYES.filter((e) => r.eyes[e]).map((e) => {
-    const x = r.eyes[e], img = (k) => (x.images.includes(k)
-      ? `<img src="/api/upload/${r.id}/${e}/${k}.jpg" alt="${EYE_NAME[e]} eye ${k}">` : "");
+function upEyes(r, p) {
+  return EYES.filter((e) => p.eyes[e]).map((e) => {
+    const x = p.eyes[e], part = `${p.person}${e}`;
+    const img = (k) => (x.images.includes(k) ? `<img src="/api/upload/${r.id}/${part}/${k}.jpg" alt="${EYE_NAME[e]} eye ${k}">` : "");
     const pill = x.good ? '<span class="pill good">Passed</span>'
       : `<span class="pill bad">${escapeHtml(reasonsText(x.failed) || "Failed")}</span>`;
     return `<div class="eye-row">
       <figure class="tile">${img("crop")}<figcaption>${EYE_NAME[e]} eye</figcaption></figure>
       <figure class="tile">${img("overlay")}<figcaption>Segmentation</figcaption></figure>
       <div class="eye-meta"><div class="eye-head"><h2>${EYE_NAME[e]} eye</h2>${pill}</div>
-      <div class="strip-box">${x.images.includes("strip") ? `<img class="strip" src="/api/upload/${r.id}/${e}/strip.jpg" alt="${EYE_NAME[e]} iris unwrapped">` : ""}<span>Unwrapped iris</span></div>
+      <div class="strip-box">${x.images.includes("strip") ? `<img class="strip" src="/api/upload/${r.id}/${part}/strip.jpg" alt="${EYE_NAME[e]} iris unwrapped">` : ""}<span>Unwrapped iris</span></div>
       <p class="eye-time">iris ${fmt(x.scores.iris_px, 0)} px · sharpness ${fmt(x.scores.sharpness, 0)}</p></div></div>`;
-  }).join("") || '<p class="note up-noeyes">No face found, so no eye crops.</p>';
+  }).join("");
 }
 
-function upMatchers(r) {
-  return Object.entries(r.matchers).map(([n, a]) => {
+function upMatchers(r, p) {
+  return Object.entries(p.matchers).map(([n, a]) => {
     const title = MATCHER_TITLE[n] || n;
     const ans = !a ? "no reading" : r.kind === "video" && !a.final ? `no decision (${a.usable} usable)`
       : a.known ? `${escapeHtml(a.name)} ${fmt(a.distance, 3)}` : `not registered${a.distance != null ? ` ${fmt(a.distance, 3)}` : ""}`;
@@ -944,12 +946,29 @@ function upMatchers(r) {
   }).join("");
 }
 
-function upFrames(r) {
+function upFrames(r, p) {
   if (r.kind !== "video") return "";
-  const bad = r.frame_list.map((f, i) => ({ ...f, i })).filter((f) => !f.eyes.L?.good && !f.eyes.R?.good);
+  const bad = p.frame_list.filter((f) => !f.eyes.L?.good && !f.eyes.R?.good);
   const list = bad.slice(0, 12).map((f) => `<li>${f.t.toFixed(2)} s: ${escapeHtml(reasonsText(f.reasons) || "segmentation failed")}</li>`).join("");
-  return `<details class="up-frames"><summary>${r.frames - bad.length} of ${r.frames} frames passed the gate for at least one eye</summary>
+  return `<details class="up-frames"><summary>Seen in ${p.frames} of ${r.frames} frames; ${p.frames - bad.length} passed the gate for at least one eye</summary>
     ${bad.length ? `<ul>${list}${bad.length > 12 ? `<li>and ${bad.length - 12} more</li>` : ""}</ul>` : ""}</details>`;
+}
+
+// faces picked for registration: "<upload id>:<person>"; a file showing one person is picked by default
+const upPicked = new Set();
+const pickKey = (r, p) => `${r.id}:${p.person}`;
+
+function upPerson(r, p) {
+  const many = r.people.length > 1;
+  const pick = upTask === "register"
+    ? `<label class="up-pick"><input type="checkbox" data-pick="${pickKey(r, p)}"${upPicked.has(pickKey(r, p)) ? " checked" : ""}> Register this face</label>` : "";
+  return `<section class="up-person">
+      ${many || pick ? `<div class="up-person-head">${many ? `<h3>Person ${p.person}</h3>` : ""}${pick}</div>` : ""}
+      <div class="up-answer">${upAnswer(r, p)}</div>
+      <div class="up-eyes">${upEyes(r, p)}</div>
+      <ul class="up-matchers">${upMatchers(r, p)}</ul>
+      ${upFrames(r, p)}
+    </section>`;
 }
 
 function upCard(r) {
@@ -957,15 +976,15 @@ function upCard(r) {
     return `<article class="panel up-card up-bad"><div class="panel-head"><h2>${escapeHtml(r.file)}</h2><p>Rejected</p></div>
       <p class="error up-err">${escapeHtml(r.error)}</p></article>`;
   }
-  const meta = r.kind === "photo" ? `Photo · ${r.faces ? "face found" : "no face"}`
-    : `Video · ${r.frames} frames over ${r.seconds.toFixed(1)} s · ${r.faces} with a face`;
+  const n = r.people.length, who = n === 0 ? "no face" : n === 1 ? "1 person" : `${n} people`;
+  const meta = r.kind === "photo" ? `Photo · ${who}` : `Video · ${r.frames} frames over ${r.seconds.toFixed(1)} s · ${who}`;
+  const body = n ? r.people.map((p) => upPerson(r, p)).join("")
+    : `<div class="up-person"><p class="result-label">Result</p><p class="result-name muted-name">No face found</p>
+       <p class="result-sub">${r.kind === "video" ? "No frame showed a face." : "Use a photo where the face is clearly visible and facing the camera."}</p></div>`;
   return `<article class="panel up-card"><div class="panel-head"><h2>${escapeHtml(r.file)}</h2><p>${meta}</p></div>
     <div class="up-body">
-      <img class="up-frame" src="/api/upload/${r.id}/frame/frame.jpg" alt="${r.kind === "video" ? "Frame shown below" : "The photo"}, with the iris circles">
-      <div class="up-answer">${upAnswer(r)}</div>
-      <div class="up-eyes">${upEyes(r)}</div>
-      <ul class="up-matchers">${upMatchers(r)}</ul>
-      ${upFrames(r)}
+      <img class="up-frame" src="/api/upload/${r.id}/frame/frame.jpg" alt="${r.kind === "video" ? "A frame of the video" : "The photo"}${n > 1 ? ", each person boxed with their number" : ""}">
+      <div class="up-people">${body}</div>
     </div></article>`;
 }
 
@@ -979,24 +998,35 @@ function renderUploads() {
   const reg = upTask === "register";
   $("#up-reg").hidden = !reg;
   if (!reg || !upLimits) return;
-  const sum = (k) => ok.reduce((a, r) => a + r.material[k], 0);
+  const people = ok.flatMap((r) => r.people.filter((p) => upPicked.has(pickKey(r, p))));
+  const sum = (k) => people.reduce((a, p) => a + p.material[k], 0);
   const L = sum("L"), R = sum("R"), raw = sum("raw"), keep = upLimits.enroll_shots, keepRaw = upLimits.raw_shots;
   const ready = L >= upLimits.min_captures || R >= upLimits.min_captures || raw >= upLimits.min_raw;
+  const unpicked = ok.filter((r) => r.people.length > 1 && !r.people.some((p) => upPicked.has(pickKey(r, p)))).length;
   setText($("#up-reg-note"), ok.length
-    ? `Iris shots: left ${L}, right ${R} (up to ${keep} per eye kept); face shots ${raw} (up to ${keepRaw} kept). `
+    ? `${people.length} face${people.length === 1 ? "" : "s"} picked. Iris shots: left ${L}, right ${R} (up to ${keep} per eye kept); `
+      + `face shots ${raw} (up to ${keepRaw} kept). `
       + (ready ? "Enough to save." : `Need ${upLimits.min_captures} of one eye or ${upLimits.min_raw} face shots.`)
+      + (unpicked ? ` ${unpicked} file${unpicked === 1 ? " shows" : "s show"} several people: tick the face to register.` : "")
     : "Add photos or a video of the person to register.");
   $("#up-save").disabled = !ready || !$("#up-name").value.trim();
 }
+$("#up-results").addEventListener("change", (ev) => {
+  const key = ev.target.dataset && ev.target.dataset.pick;
+  if (!key) return;
+  if (ev.target.checked) upPicked.add(key); else upPicked.delete(key);
+  renderUploads();
+});
 $("#up-name").addEventListener("input", renderUploads);
 $("#up-reg-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const err = $("#up-error");
   err.hidden = true;
   try {
-    const ids = upItems.filter((r) => !r.error).map((r) => r.id);
+    const ids = upItems.filter((r) => !r.error).flatMap((r) => r.people.filter((p) => upPicked.has(pickKey(r, p))).map((p) => pickKey(r, p)));
     const user = await api("/api/upload/register", { method: "POST", body: JSON.stringify({ name: $("#up-name").value, ids }) });
     upItems = [];
+    upPicked.clear();
     $("#up-name").value = "";
     setTask("identify");
     setText($("#up-progress"), `Saved ${user.name}: ${Object.entries(user.eyes).map(([e, n]) => `${EYE_NAME[e].toLowerCase()} eye ${n}`).join(", ") || "no iris"}, ${user.raw} face shots.`);
@@ -1004,6 +1034,17 @@ $("#up-reg-form").addEventListener("submit", async (ev) => {
     err.textContent = e.message;
     err.hidden = false;
   }
+});
+
+// several faces: a click on one in the video makes the panels follow it (or registers it)
+$("#video").addEventListener("click", async (ev) => {
+  const img = ev.currentTarget, rect = img.getBoundingClientRect();
+  if (!img.naturalWidth) return;
+  const scale = Math.min(rect.width / img.naturalWidth, rect.height / img.naturalHeight);   // object-fit: contain
+  const w = img.naturalWidth * scale, h = img.naturalHeight * scale;
+  const u = (ev.clientX - rect.left - (rect.width - w) / 2) / w, v = (ev.clientY - rect.top - (rect.height - h) / 2) / h;
+  if (u < 0 || u > 1 || v < 0 || v > 1) return;
+  try { await api("/api/focus", { method: "POST", body: JSON.stringify({ x: 1 - u, y: v }) }); } catch { /* no face there */ }
 });
 
 route();

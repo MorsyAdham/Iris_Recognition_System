@@ -213,5 +213,24 @@ Each entry uses the same fields:
     - User B was registered from a video of session 4 (5 + 5 iris shots, 10 face shots). B was identified from a photo of session 2 (eye 0.132, face 0.157) and a video of session 5 (eye 0.130, face 0.147).
     - The iris code identified nobody, as expected at webcam resolution (0.44).
     - The stock portrait of a stranger is Not registered by the face matcher (0.98–1.01) but accepted by the eye-region matcher at its uncalibrated 0.25 (0.15–0.18): a false accept that S7a's calibration with a second person has to fix.
-  - Still open: identification of an upload-registered user from the live camera.
+- **Several people at once** (user report: the app could only detect one person at a time):
+  - Wrong: the face tracker was set to one face (`num_faces=1`), and the vote, the result card and registration each held a single person.
+  - Fix: up to `MAX_FACES = 4` faces, live and in uploads.
+  - `FaceTracker.detect_all` returns every face, largest first.
+  - `camera.Tracks` keeps each face on its track across frames: the nearest face center that moved less than 0.6 face widths, otherwise a new track. A track unseen for 2 s is dropped. Each track has its own `Voter` and motion-check geometry.
+  - `LivePipeline.steps()` returns one `Step` per face. `step()` keeps the largest face for the CLI.
+  - The app identifies every face, using the eye-region and face matchers at 4 frames a second per face.
+    - The video draws a labelled box per face when more than one is in view.
+    - `POST /api/focus` (a click on the video) chooses the face the side panels and the register prompt follow.
+    - Registration is bound to the clicked face and takes no shots from anyone else. If that face is lost and exactly one face is in view, that face continues the registration.
+  - Uploads group faces into people. In a video, a face is followed across frames with the same `Tracks`.
+    - Each person gets their own result, panels and vote.
+    - The shown frame boxes each person with their number and answer.
+    - Registering from a file that shows several people needs the face picked (`ids` as `<upload>:<person>`).
+  - Result: `pytest -q` passes 75 of 75, with new tests for a live frame with two people (each identified, click to switch, register one while the other stays in view) and for a group photo and a group video.
+  - Real check: a picture of the user next to the stock portrait.
+    - Upload: person 1 was identified as the user (face 0.114, eye region 0.082), and person 2 was reported Not registered by the face matcher (0.918). In a 24-frame two-person video, each person was voted on separately (22 decisions each: the user, and Not registered).
+    - Played as the live camera (`--demo`): both faces were labelled, a click on the portrait switched the result card to Not registered with the register prompt, and registration was bound to that face.
+  - A bug found on the way: a frame being processed overwrote a click's focus. Fixed.
+- Still open: identification of an upload-registered user from the live camera, with a real person.
 
