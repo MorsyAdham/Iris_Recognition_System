@@ -70,6 +70,7 @@ RAW_TARGET = 10           # default raw shots (face crop + landmarks) a registra
 RAW_RANGE = (MIN_RAW, up.KEEP_RAW)
 UPLOAD_KEEP = 24          # analysed uploads kept in memory (for their images and for registering)
 RAW_SPACING_S = 0.5
+LIVE_VOTES = 3            # frames that must agree, per face and per matcher
 VOTE_INTERVAL_S = 0.25    # eye-region and face matchers vote at most this often (recordings use 4/s too)
 REC_RATE = 4.0            # frames saved per second while recording a session
 REC_SECONDS = (5, 120)
@@ -191,10 +192,13 @@ def display_frame(frame: np.ndarray, circles: list[tuple[float, float, float, bo
 
 
 def face_label(result: dict | None) -> tuple[str, str]:
-    """Text and kind of a face's box on the video."""
+    """Text and kind of a face's box on the video: the decision, its confidence and the matcher that decided."""
     if result is None:
-        return "...", "pending"
-    return (result["name"], "known") if result["known"] else ("Not registered", "unknown")
+        return "Identifying...", "pending"
+    by = M.CLASSES[result["matcher"]].title.split(" (")[0] if result.get("matcher") in M.CLASSES else ""
+    if result["known"]:
+        return f"{result['name']} {round(100 * result['confidence'])}% - {by}", "known"
+    return f"Not registered - {by}", "unknown"
 
 
 # ----------------------------------------------------------------------------- engine
@@ -305,6 +309,9 @@ class Engine:
         self.job: dict | None = None              # published: recording or analysis progress
         self._job_thread: threading.Thread | None = None
         self.analysis_matchers = M.NAMES          # matchers a session analysis runs (tests drop "face")
+        self.live_matchers = M.NAMES              # matchers scored live on every face (tests drop "face")
+        self.unavailable: dict[str, str] = {}     # matcher -> why it cannot run (face model not downloaded)
+        self._voters: dict[tuple[int, str], cam.Voter] = {}   # (face track, matcher) -> its vote
         self.calibrated = sess.calibrated(self.rec_root)
 
     # ------------------------------------------------------------ lifecycle
@@ -383,6 +390,10 @@ class Engine:
             if self._reset_vote.is_set():
                 self._reset_vote.clear()
                 pipeline.tracks.reset_votes()
+                self._voters.clear()
+                with self.lock:
+                    for f in self.faces.values():
+                        f["matchers"], f["result"] = {}, None
             try:
                 self._process(pipeline, frame, time.monotonic())
             except Exception as exc:  # keep the worker alive; show the error on the page
@@ -403,14 +414,7 @@ class Engine:
         ids = [s.track for s in steps]
         if enrollment is not None and enrollment.track not in ids and len(steps) == 1:
             enrollment.track = ids[0]          # the registered face was lost: one face in view takes over
-        if mode == "identify":
-            for s in steps:
-                if self.settings.matcher == "iris":
-                    with self.db_lock:
-                        pipeline.vote(s)
-                elif s.landmarks is not None and now - self._last_vote.get(s.track, 0.0) >= VOTE_INTERVAL_S:
-                    self._last_vote[s.track] = now
-                    self._vote_matcher(pipeline, s, frame)
+        scores = {s.track: self._score_face(s, frame, now) for s in steps} if mode == "identify" else {}
         main = enrollment.track if enrollment is not None else (focus if focus in ids else (ids[0] if ids else None))
         st = next((s for s in steps if s.track == main), None) or cam.Step(None, {}, {}, hint="no_face")
         if self.recording is not None:
@@ -449,9 +453,12 @@ class Engine:
                 main = self.focus
             # per-face answers (drawn on the video), kept while the face's track lives
             self.faces = {tid: f for tid, f in self.faces.items() if tid in alive}
+            self._voters = {k: v for k, v in self._voters.items() if k[0] in alive}
             for s in steps:
-                f = self.faces.setdefault(s.track, {"track": s.track, "result": None})
+                f = self.faces.setdefault(s.track, {"track": s.track, "result": None, "matchers": {}})
                 f["box"] = [round(float(v), 1) for v in (*s.landmarks.min(axis=0), *s.landmarks.max(axis=0))]
+                for n, (ident, d) in scores.get(s.track, {}).items():
+                    f["matchers"][n] = self._matcher_entry(n, f["matchers"].get(n), ident, d)
                 if s.decision is not None and mode == "identify":
                     f["result"] = self._result_of(s)
             if not alive:       # nobody in view any more: the next person is offered registration again
@@ -492,21 +499,73 @@ class Engine:
             "candidate": cand.name if cand is not None else None,
             "has_thumb": bool(d.user) and (self.db.root / "users" / d.user.id / "thumb.png").exists(),
             "votes": d.votes,
+            "matcher_title": M.CLASSES[self.settings.matcher].title,
             "at": time.time(),
         }
 
-    def _vote_matcher(self, pipeline, st, frame: np.ndarray) -> None:
-        """Identify one face with the eye-region or face matcher and add it to that face's vote."""
-        m = M.get(self.settings.matcher)
-        # the same face-box crop as registration and recorded sessions (and YuNet then runs on the crop)
-        x0, y0, x1, y1 = rec.face_box(st.landmarks, frame.shape)
-        probe = m.extract(frame[y0:y1, x0:x1], st.landmarks - np.array([x0, y0], np.float32))
-        voter = pipeline.voter(st.track)
-        if not probe or voter is None:
-            return
+    def _score_face(self, s, frame: np.ndarray, now: float) -> dict:
+        """Every live matcher on one face, each with its own K-frame vote.
+
+        The iris code scores every frame with a good eye; the eye-region and face matchers
+        score at most every VOTE_INTERVAL_S. The Settings matcher's answer becomes the
+        face's decision (s.ident, s.decision). Returns name -> (Identification, Decision | None)."""
+        names = [n for n in self.live_matchers if n not in self.unavailable]
+        heavy = s.landmarks is not None and now - self._last_vote.get(s.track, 0.0) >= VOTE_INTERVAL_S
+        models = {}
+        if heavy:
+            self._last_vote[s.track] = now
+            for n in names:
+                if n == "iris":
+                    continue
+                try:
+                    models[n] = M.get(n)
+                except Exception as exc:   # face model download failed (offline): show it as unavailable
+                    self.unavailable[n] = f"{type(exc).__name__}: {exc}"
+            x0, y0, x1, y1 = rec.face_box(s.landmarks, frame.shape)
+            crop, lm = frame[y0:y1, x0:x1], s.landmarks - np.array([x0, y0], np.float32)
+            probes = {n: m.extract(crop, lm) for n, m in models.items()}
+        idents = {}
         with self.db_lock:
-            st.ident = self.db.identify_with(m, probe, self.settings.active_threshold)
-        st.decision = voter.add(st.ident)
+            if "iris" in names and s.good:
+                idents["iris"] = self.db.identify({e: c.template for e, c in s.good.items()},
+                                                  self.settings.threshold_for("iris"))
+            for n, m in models.items():
+                if probes[n]:
+                    idents[n] = self.db.identify_with(m, probes[n], self.settings.threshold_for(n))
+        out = {}
+        for n, ident in idents.items():
+            d = self._voters.setdefault((s.track, n), cam.Voter(LIVE_VOTES)).add(ident)
+            out[n] = (ident, d)
+            if n == self.settings.matcher:
+                s.ident, s.decision = ident, d
+        return out
+
+    def _matcher_entry(self, name: str, old: dict | None, ident, d) -> dict:
+        """One matcher's answer for one face: its last vote decision, plus the latest frame's distance."""
+        thr = self.settings.threshold_for(name)
+        e = dict(old or {"matcher": name, "title": M.CLASSES[name].title, "state": "waiting", "name": None,
+                         "user_id": None, "distance": None, "confidence": None, "candidate": None})
+        e["threshold"], e["decides"] = thr, name == self.settings.matcher
+        if ident is not None:
+            e["latest"] = round(float(ident.distance), 4) if np.isfinite(ident.distance) else None
+        if d is not None:
+            e.update(state="known" if d.user is not None else "unknown",
+                     name=d.user.name if d.user else None, user_id=d.user.id if d.user else None,
+                     distance=round(d.distance, 4) if np.isfinite(d.distance) else None,
+                     confidence=round(confidence(d.distance, name, thr), 3),
+                     candidate=ident.candidate.name if ident is not None and ident.candidate else None)
+        return e
+
+    def face_matchers(self, f: dict) -> list[dict]:
+        """A face's per-matcher answers in a fixed order, unavailable ones included (caller holds the lock)."""
+        out = []
+        for n in self.live_matchers:
+            if n in self.unavailable:
+                out.append({"matcher": n, "title": M.CLASSES[n].title, "state": "unavailable",
+                            "decides": n == self.settings.matcher, "message": self.unavailable[n]})
+            else:
+                out.append(f.get("matchers", {}).get(n) or self._matcher_entry(n, None, None, None))
+        return out
 
     # ------------------------------------------------------------ sessions
 
@@ -646,8 +705,11 @@ class Engine:
                 "faces": [{"track": t, "box": f["box"], "focused": t == self.focus,
                            "known": bool(f["result"] and f["result"]["known"]),
                            "name": f["result"]["name"] if f["result"] else None,
+                           "confidence": f["result"]["confidence"] if f["result"] else None,
                            "decided": f["result"] is not None}
                           for t, f in self.faces.items() if "box" in f],
+                "matchers": self.face_matchers(self.faces.get(self.focus, {})),
+                "deciding": self.settings.matcher,
                 "focus": self.focus,
                 "prompt": self.prompt,
                 "mode": self.mode,
@@ -657,6 +719,7 @@ class Engine:
                 "decisions": list(self.decisions),
                 "threshold": self.settings.active_threshold,
                 "matcher": M.describe(self.settings.matcher),
+                "unavailable": dict(self.unavailable),
                 "job": dict(self.job) if self.job else None,
                 "calibrated": self.calibrated,
             }
@@ -685,8 +748,6 @@ class Engine:
                     continue
                 label, kind = ("Registering", "register") if t == reg else face_label(f["result"])
                 faces.append((f["box"], label, kind, t == (reg if reg is not None else self.focus)))
-        if len(faces) == 1 and reg is None:
-            faces = []   # one person: the result card says it all, no box needed
         return jpeg(display_frame(frame, circles, faces=faces), 75)
 
     def focus_at(self, x: float, y: float) -> int | None:
@@ -856,7 +917,7 @@ class Engine:
                                    for s in shots],
                     "material": {"L": len(materials[pid]["iris"]["L"]), "R": len(materials[pid]["iris"]["R"]),
                                  "raw": len(materials[pid]["raw"])},
-                    "matchers": {n: self._summary(kind, answers, n) for n in names},
+                    "matchers": {n: self._with_confidence(n, self._summary(kind, answers, n)) for n in names},
                     "result": result,
                 })
         # the frame shown: the one with the most people, each boxed with their number and answer
@@ -883,6 +944,15 @@ class Engine:
             while len(self.uploads) > UPLOAD_KEEP:
                 self.uploads.popitem(last=False)
         return report
+
+    def _with_confidence(self, name: str, a: dict | None) -> dict | None:
+        """Adds the matcher's threshold and the display confidence of its distance."""
+        if a is None:
+            return None
+        thr = self.settings.threshold_for(name)
+        d = a.get("distance")
+        return {**a, "threshold": thr, "title": M.CLASSES[name].title,
+                "confidence": round(confidence(d, name, thr), 3) if d is not None else None}
 
     @staticmethod
     def _summary(kind: str, answers: list[dict], name: str) -> dict | None:

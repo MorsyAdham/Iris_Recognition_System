@@ -232,5 +232,20 @@ Each entry uses the same fields:
     - Upload: person 1 was identified as the user (face 0.114, eye region 0.082), and person 2 was reported Not registered by the face matcher (0.918). In a 24-frame two-person video, each person was voted on separately (22 decisions each: the user, and Not registered).
     - Played as the live camera (`--demo`): both faces were labelled, a click on the portrait switched the result card to Not registered with the register prompt, and registration was bound to that face.
   - A bug found on the way: a frame being processed overwrote a click's focus. Fixed.
+- **All three matchers on every face, with percentages** (user request: show every matcher's answer with a percentage, say which one decides, and improve the result display):
+  - Wrong: live, only the Settings matcher scored a face. The others were invisible, and the result card did not say which matcher had decided.
+  - Fix:
+    - `Engine._score_face` scores every face with every live matcher, each with its own vote per face and matcher. The iris code scores every frame with a good eye; the eye region and face score 4 times a second.
+    - The Settings matcher's vote still makes the decision.
+    - `state.matchers` gives, for the face being followed, each matcher's answer, confidence, vote distance, latest distance and threshold, and whether it decides. A matcher whose model fails to load is reported as unavailable instead of stopping the worker.
+  - Display:
+    - A new "All three matchers" panel: one row per matcher with the answer, a confidence bar and %, and "distance d ≤/> threshold". The deciding row is highlighted and tagged "decides".
+    - The result card says "Decided by <matcher>".
+    - Every face, including a single one, gets a box labelled with name, % and deciding matcher (for example "A 100% - Face"), or "Not registered - Face".
+    - Upload cards use the same table for each person.
+  - Result: `pytest -q` passes 76 of 76; the new tests cover the per-face matcher table and an unavailable matcher.
+  - With the two-person demo picture:
+    - The user's face showed eye region A 100% and face A 100%; iris was still identifying (no iris shots enrolled).
+    - Clicking the stock portrait switched the panels to it: face Not registered 0% (decides), iris Not registered 0%, but eye region A 91%. The table now shows the eye-region matcher's false accept directly.
 - Still open: identification of an upload-registered user from the live camera, with a real person.
 

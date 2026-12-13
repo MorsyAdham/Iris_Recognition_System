@@ -111,7 +111,7 @@
         </div>
 
         <div class="state" id="result-known" hidden>
-          <p class="result-label">Identified <span class="pill warn calib" hidden>uncalibrated</span></p>
+          <p class="result-label">Identified <span class="pill warn calib" hidden>uncalibrated</span><span class="by" id="known-by"></span></p>
           <div class="who">
             <img class="who-photo" id="known-photo" alt="" hidden>
             <div class="who-photo who-initial" id="known-initial" aria-hidden="true"></div>
@@ -125,7 +125,7 @@
         </div>
 
         <div class="state" id="result-unknown" hidden>
-          <p class="result-label">Result <span class="pill warn calib" hidden>uncalibrated</span></p>
+          <p class="result-label">Result <span class="pill warn calib" hidden>uncalibrated</span><span class="by" id="unknown-by"></span></p>
           <p class="result-name">Not registered</p>
           <p class="result-sub" id="unknown-detail"></p>
           <div class="prompt" id="prompt">
@@ -155,6 +155,12 @@
           <p class="note one-line" id="reg-name-note" aria-live="polite">The name field opens once one eye has 3 shots.</p>
           <p class="error one-line" id="reg-error" role="alert"></p>
         </div>
+      </div>
+
+      <!-- every matcher's answer for the face being followed -->
+      <div class="panel mt-panel">
+        <div class="panel-head"><h2>All three matchers</h2><p class="muted" id="mt-note">No face yet</p></div>
+        <ul class="mt-list" id="mt-list" aria-live="polite"></ul>
       </div>
 
       <!-- eyes -->

@@ -321,6 +321,35 @@ function heldResult(r) {
   return shown;
 }
 
+// one row of the "all three matchers" table: answer, confidence bar and %, distance against the threshold
+function mtRow(m) {
+  const tag = m.decides ? '<span class="mt-tag">decides</span>' : "";
+  const title = `<span class="mt-title" title="${escapeHtml(m.title)}">${escapeHtml(m.title.replace(" (SFace)", ""))}${tag}</span>`;
+  const cls = `mt-row ${m.state}${m.decides ? " decides" : ""}`;
+  if (m.state === "unavailable") {
+    return `<li class="${cls}" title="${escapeHtml(m.message || "")}">${title}<span class="mt-answer">Unavailable</span>
+      <span class="mt-pct">–</span><span class="mt-bar"></span><span class="mt-dist">model not loaded</span></li>`;
+  }
+  const pct = m.confidence === null || m.confidence === undefined ? null : Math.round(m.confidence * 100);
+  const dist = m.distance !== null && m.distance !== undefined ? m.distance : m.latest;
+  const op = m.state === "known" ? "≤" : m.state === "unknown" ? ">" : "vs";
+  const answer = m.state === "known" ? escapeHtml(m.name)
+    : m.state === "unknown" ? `Not registered${m.candidate ? ` <small>(closest ${escapeHtml(m.candidate)})</small>` : ""}`
+      : "Identifying…";
+  return `<li class="${cls}">${title}<span class="mt-answer">${answer}</span>
+    <span class="mt-pct">${pct === null ? "–" : `${pct}%`}</span>
+    <span class="mt-bar"><i style="width:${pct === null ? 0 : pct}%"></i></span>
+    <span class="mt-dist">${dist === null || dist === undefined ? "no reading yet" : `distance ${fmt(dist, 3)} ${op} ${fmt(m.threshold)}`}</span></li>`;
+}
+
+function renderMatchers(s) {
+  const list = s.mode === "register" ? [] : (s.matchers || []);
+  const many = s.faces && s.faces.length > 1;
+  setText($("#mt-note"), !s.faces || !s.faces.length ? "No face yet"
+    : many ? "For the face with the thick box; click another to switch" : "For the face in view");
+  setHTML($("#mt-list"), list.map(mtRow).join(""));
+}
+
 function renderResult(s) {
   if (s.mode === "register" && s.enrollment) { shown = null; return renderRegister(s); }
   const r = heldResult(s.result);
@@ -349,8 +378,10 @@ function renderResult(s) {
     setText($("#conf-value"), `${pct}%`);
     $$(".calib").forEach((el) => { el.hidden = !!s.calibrated; });
     setHTML($("#known-detail"), `Distance <b>${fmt(r.distance, 3)}</b> ≤ ${fmt(r.threshold)}${eyes ? `<br>${eyes}` : ""}`);
+    setHTML($("#known-by"), `Decided by <b>${escapeHtml(r.matcher_title || r.matcher)}</b>`);
   } else {
     show("result-unknown");
+    setHTML($("#unknown-by"), `Decided by <b>${escapeHtml(r.matcher_title || r.matcher)}</b>`);
     $$(".calib").forEach((el) => { el.hidden = !!s.calibrated; });
     setHTML($("#unknown-detail"), s.users === 0
       ? "No one is registered yet."
@@ -407,6 +438,7 @@ async function poll() {
     } else if (view === "live") {
       renderGuide(s);
       renderResult(s);
+      renderMatchers(s);
       if (Date.now() - lastSlow >= GATE_MS) {
         lastSlow = Date.now();
         renderGate(s);
@@ -560,6 +592,7 @@ const MATCHERS = [   // display order: what each looks at, in plain words
   { id: "iris", title: "Iris code", what: "the iris texture, the CASIA method" },
 ];
 const MATCHER_TITLE = Object.fromEntries(MATCHERS.map((m) => [m.id, m.title]));
+const MATCHER_TITLE_FULL = { iris: "Iris code", eye: "Eye region", face: "Face (SFace)" };
 const USER_COLORS = ["#0a84ff", "#30d158", "#bf5af2", "#ffd60a", "#64d2ff", "#ff9f0a"];
 let sessionsData = [], selected = null, lastJobKey = "";
 
@@ -896,7 +929,8 @@ function upAnswer(r, p) {
       <p class="result-name${nothing ? " muted-name" : ""}">${nothing ? "Nothing usable" : `${m.L + m.R} iris, ${m.raw} face`}</p>
       <p class="result-sub">Iris shots left ${m.L}, right ${m.R}; face shots ${m.raw}.</p>`;
   }
-  const calib = r.calibrated ? "" : ' <span class="pill warn">uncalibrated</span>';
+  const calib = (r.calibrated ? "" : ' <span class="pill warn">uncalibrated</span>')
+    + `<span class="by">Decided by <b>${escapeHtml(MATCHER_TITLE_FULL[r.matcher] || r.matcher)}</b></span>`;
   if (!res) {
     const f = p.frame_list;
     let why;
@@ -906,7 +940,7 @@ function upAnswer(r, p) {
       why = v && v.usable ? `${v.usable} usable frames, but never 3 in a row that agree`
         : `No usable frame: ${reasonsText([...new Set(f.flatMap((x) => x.reasons))]) || "none passed"}`;
     }
-    return `<p class="result-label">Result</p><p class="result-name muted-name">No decision</p><p class="result-sub">${escapeHtml(why)}</p>`;
+    return `<p class="result-label">Result${calib}</p><p class="result-name muted-name">No decision</p><p class="result-sub">${escapeHtml(why)}</p>`;
   }
   const votes = r.kind === "video" ? ` · ${res.votes} vote${res.votes === 1 ? "" : "s"}` : "";
   if (res.known) {
@@ -939,10 +973,11 @@ function upEyes(r, p) {
 
 function upMatchers(r, p) {
   return Object.entries(p.matchers).map(([n, a]) => {
-    const title = MATCHER_TITLE[n] || n;
-    const ans = !a ? "no reading" : r.kind === "video" && !a.final ? `no decision (${a.usable} usable)`
-      : a.known ? `${escapeHtml(a.name)} ${fmt(a.distance, 3)}` : `not registered${a.distance != null ? ` ${fmt(a.distance, 3)}` : ""}`;
-    return `<li${n === r.matcher ? ' class="active"' : ""}><span>${title}</span><b>${ans}</b></li>`;
+    const base = { matcher: n, title: MATCHER_TITLE_FULL[n] || n, decides: n === r.matcher };
+    if (!a) return mtRow({ ...base, state: "waiting", latest: null, confidence: null });
+    const decided = r.kind === "photo" || a.final;
+    const state = !decided ? "waiting" : a.known ? "known" : "unknown";
+    return mtRow({ ...base, ...a, state, latest: a.distance, confidence: decided ? a.confidence : null });
   }).join("");
 }
 
@@ -966,7 +1001,7 @@ function upPerson(r, p) {
       ${many || pick ? `<div class="up-person-head">${many ? `<h3>Person ${p.person}</h3>` : ""}${pick}</div>` : ""}
       <div class="up-answer">${upAnswer(r, p)}</div>
       <div class="up-eyes">${upEyes(r, p)}</div>
-      <ul class="up-matchers">${upMatchers(r, p)}</ul>
+      <ul class="mt-list">${upMatchers(r, p)}</ul>
       ${upFrames(r, p)}
     </section>`;
 }

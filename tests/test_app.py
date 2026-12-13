@@ -93,6 +93,7 @@ def setup(tmp_path):
         return pipe["p"]
 
     engine = Engine(tmp_path / "db", camera=0, open_source=FakeSource, make_pipeline=make)
+    engine.live_matchers = ("iris", "eye")      # the face matcher would download its models
     engine.source = FakeSource(0)
     pipeline = make(engine.db)
     client = TestClient(create_app(engine, start_engine=False))
@@ -494,6 +495,11 @@ def test_live_identifies_several_faces(setup):
     # click Ann (right half of the frame): the panels follow her
     assert client.post("/api/focus", json={"x": 0.75, "y": 0.5}).json()["track"] == faces[1]["track"]
     assert engine.state()["result"]["name"] == "Ann" and not engine.state()["prompt"]
+    frames(None, 3)
+    ms = {m["matcher"]: m for m in engine.state()["matchers"]}        # every matcher, for the followed face
+    assert set(ms) == {"iris", "eye"} and ms["iris"]["decides"] and not ms["eye"]["decides"]
+    assert ms["iris"]["state"] == "known" and ms["iris"]["name"] == "Ann" and 0 < ms["iris"]["confidence"] <= 1
+    assert ms["eye"]["state"] in ("known", "unknown") and ms["eye"]["latest"] is not None
     assert client.post("/api/focus", json={"x": 0.45, "y": 0.95}).status_code == 404   # no face there
     assert engine.video_frame()[:2] == b"\xff\xd8"                  # labelled boxes drawn
     # register Bob while Ann stays in view: only Bob's shots are taken
@@ -507,3 +513,14 @@ def test_live_identifies_several_faces(setup):
     from iris.database import Database
     db = Database(engine.db_root)
     assert db.identify({e: capture(BOB[e]) for e in "LR"}).user.id == bob_id
+
+
+def test_unavailable_matcher_is_reported(setup, monkeypatch):
+    engine, _, client, frames = setup
+    import iris.matchers as M
+    real = M.get
+    monkeypatch.setattr(M, "get", lambda n: (_ for _ in ()).throw(OSError("offline")) if n == "face" else real(n))
+    engine.live_matchers = ("iris", "eye", "face")
+    s = frames(ANN, 2)
+    face = [m for m in s["matchers"] if m["matcher"] == "face"][0]
+    assert face["state"] == "unavailable" and "offline" in face["message"] and "face" in s["unavailable"]

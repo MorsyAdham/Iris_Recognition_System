@@ -111,15 +111,17 @@ h1 { font-size: var(--fs-title); font-weight: 700; letter-spacing: -0.025em; lin
 .live {
   flex: 1; min-height: 0; display: grid; gap: 16px;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 380px;
-  grid-template-rows: 236px 212px minmax(0, 1fr) 228px;
+  grid-template-rows: 206px 218px 192px minmax(0, 1fr) 228px;
   grid-template-areas:
     "stage stage result"
+    "stage stage mt"
     "stage stage eyes"
     "stage stage snap"
     "gate  dist  snap";
 }
 .stage { grid-area: stage; }
 .result { grid-area: result; }
+.mt-panel { grid-area: mt; }
 .eyes { grid-area: eyes; }
 .snap-panel { grid-area: snap; }
 .gate { grid-area: gate; }
@@ -332,8 +334,8 @@ input:focus-visible, select:focus-visible { outline: none; border-color: var(--a
   .view-live { height: auto; min-height: 0; }
   .live {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-rows: auto 236px 212px 228px 228px;
-    grid-template-areas: "stage stage" "result result" "eyes eyes" "gate snap" "dist dist";
+    grid-template-rows: auto 206px 218px 192px 228px 228px;
+    grid-template-areas: "stage stage" "result result" "mt mt" "eyes eyes" "gate snap" "dist dist";
   }
   .stage { aspect-ratio: 16 / 9; }
 }
@@ -350,8 +352,8 @@ input:focus-visible, select:focus-visible { outline: none; border-color: var(--a
   main { margin-left: 0; padding-bottom: 84px; }
   .live {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto 236px 212px 228px 228px 228px;
-    grid-template-areas: "stage" "result" "eyes" "gate" "dist" "snap";
+    grid-template-rows: auto 206px 218px 192px 228px 228px 228px;
+    grid-template-areas: "stage" "result" "mt" "eyes" "gate" "dist" "snap";
   }
   .stage { aspect-ratio: auto; }
   .stage img { position: static; aspect-ratio: 16 / 9; height: auto; }
@@ -556,3 +558,26 @@ input:focus-visible, select:focus-visible { border-color: var(--accent); box-sha
   .up-body { grid-template-columns: 1fr; }
   .up-frame { width: 100%; }
 }
+
+/* ------------------------------------------------------------ all three matchers (live panel and upload cards) */
+.by { float: right; color: var(--muted); }
+.by b { color: var(--accent); font-weight: 600; }
+.mt-list { list-style: none; display: grid; gap: 4px; padding: 0 12px 10px; }
+.mt-row { display: grid; grid-template-columns: 118px minmax(0, 1fr) 42px; align-items: center; gap: 3px 10px; font-size: 13px; padding: 5px 8px; border-radius: 8px; }
+.mt-dist { grid-column: 2 / 4; }
+.mt-dist { color: var(--muted); font-size: 11px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mt-row.decides { background: rgba(10, 132, 255, .12); box-shadow: inset 0 0 0 1px rgba(10, 132, 255, .45); }
+.mt-title { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-row.decides .mt-title { color: var(--text); font-weight: 600; }
+.mt-answer { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.mt-answer small { color: var(--muted); font-weight: 400; }
+.mt-bar { height: 6px; border-radius: 3px; background: var(--raised); overflow: hidden; }
+.mt-bar i { display: block; height: 100%; border-radius: 3px; background: var(--muted); transition: width .4s ease; }
+.mt-pct { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.mt-row.known .mt-answer { color: var(--pill-positive-ink); }
+.mt-row.known .mt-bar i { background: var(--positive); }
+.mt-row.unknown .mt-answer { color: var(--pill-warning-ink); }
+.mt-row.unknown .mt-bar i { background: var(--warning); }
+.mt-row.waiting .mt-answer, .mt-row.unavailable .mt-answer { color: var(--muted); font-weight: 400; }
+.mt-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 10px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; background: var(--accent); color: #fff; vertical-align: 1px; }
+.up-person .mt-list { padding: 0; }
