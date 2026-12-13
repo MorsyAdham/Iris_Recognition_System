@@ -211,8 +211,12 @@ class Engine:
     """
 
     def __init__(self, db_root: Path | str = DB_DIR, camera: int | None = None,
-                 open_source=None, make_pipeline=None, rec_root: Path | str = sess.REC_DIR):
+                 open_source=None, make_pipeline=None, rec_root: Path | str = sess.REC_DIR,
+                 demo: Path | str | None = None):
         self.db_root = Path(db_root)
+        self.demo = demo                                    # photo or clip played instead of the camera
+        if demo is not None and open_source is None:
+            open_source = lambda idx: cam.DemoSource(demo)  # noqa: E731
         self.rec_root = Path(rec_root)
         self.settings_path = self.db_root / "settings.json"
         self.settings = Settings.load(self.settings_path)
@@ -283,7 +287,7 @@ class Engine:
     def _connect(self) -> None:
         self._set_status("searching", "looking for a camera")
         requested = self.camera_override if self.camera_override is not None else self.settings.camera
-        idx = cam.camera_index(requested)
+        idx = 0 if self.demo is not None else cam.camera_index(requested)
         if idx is not None:
             try:
                 self.source = self._open_source(idx)
@@ -715,7 +719,7 @@ def create_app(engine: Engine | None = None, start_engine: bool = True):
     async def revalidate_static(request: Request, call_next):
         # the page's own CSS/JS: always revalidate, so an updated app is never mixed with a cached file
         response = await call_next(request)
-        if request.url.path.startswith("/static/"):
+        if request.url.path.startswith(("/static/", "/explain/")):
             response.headers["Cache-Control"] = "no-cache"
         elif request.url.path.startswith("/api/") and "Cache-Control" not in response.headers:
             response.headers["Cache-Control"] = "no-store"   # state, sessions and reports change
@@ -869,6 +873,8 @@ def create_app(engine: Engine | None = None, start_engine: bool = True):
     def index():
         return FileResponse(WEB_DIR / "index.html", headers=no_store)
 
+    # "How it works": a static page built by `python -m iris.explain`; it also opens straight from the file
+    app.mount("/explain", StaticFiles(directory=WEB_DIR / "explain", html=True), name="explain")
     app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
     return app
 
@@ -891,6 +897,10 @@ def main(argv=None) -> None:
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--no-browser", action="store_true", help="do not open the browser")
+    ap.add_argument("--demo", type=Path, default=None, metavar="FILE",
+                    help="play this photo or video instead of the camera (demonstrations, screenshots)")
+    ap.add_argument("--db", type=Path, default=DB_DIR, help="database folder (default: db/)")
+    ap.add_argument("--rec", type=Path, default=sess.REC_DIR, help="recorded sessions folder")
     args = ap.parse_args(argv)
     url = f"http://{args.host}:{args.port}"
     if already_running(url):
@@ -898,7 +908,7 @@ def main(argv=None) -> None:
         if not args.no_browser:
             webbrowser.open(url)
         return
-    app = create_app(Engine(camera=args.camera))
+    app = create_app(Engine(db_root=args.db, camera=args.camera, rec_root=args.rec, demo=args.demo))
     if not args.no_browser:
         threading.Timer(1.5, webbrowser.open, (url,)).start()
     print(f"iris app on {url}  (Ctrl+C to stop)")

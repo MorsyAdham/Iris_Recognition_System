@@ -1,0 +1,43 @@
+[
+ {
+  "file": "img/stock/green-eye.webp",
+  "media": "image",
+  "ref": "openverse:860307fe-c3fd-4a32-b103-f0be8176bbdd",
+  "title": "Free green eye photo",
+  "creator": null,
+  "creatorUrl": null,
+  "date": null,
+  "license": "CC0",
+  "licenseCode": "cc0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "creditRequired": false,
+  "page": "https://www.rawpixel.com/image/5925178/photo-image-public-domain-eye-free",
+  "via": "rawpixel",
+  "image": "https://images.rawpixel.com/editor_1024/czNmcy1wcml2YXRlL3Jhd3BpeGVsX2ltYWdlcy93ZWJzaXRlX2NvbnRlbnQvbHIvcHgxMDY2MTcyLWltYWdlLWt3dnlvdmtzLmpwZw.jpg",
+  "width": 1024,
+  "height": 1024,
+  "bytes": 375486,
+  "credit": "\"Free green eye photo\", CC0, via rawpixel",
+  "notes": [],
+  "saved": "2026-12-13T08:33:15.325Z"
+ },
+ {
+  "file": "img/stock/portrait.jpg",
+  "media": "image",
+  "ref": "commons:3339251",
+  "title": "Woman redhead natural portrait 1",
+  "creator": "dusdin on Flickr, cropped by Gridge",
+  "license": "CC BY 2.0",
+  "licenseCode": "by",
+  "licenseUrl": "https://creativecommons.org/licenses/by/2.0/",
+  "creditRequired": true,
+  "page": "https://commons.wikimedia.org/wiki/File:Woman_redhead_natural_portrait_1.jpg",
+  "via": "Wikimedia Commons",
+  "width": 1920,
+  "height": 1583,
+  "credit": "\"Woman redhead natural portrait 1\" by dusdin on Flickr, cropped by Gridge, CC BY 2.0, via Wikimedia Commons",
+  "notes": [
+   "Every pipeline picture and app screenshot on the page is derived from this photo (CC BY 2.0 allows adaptations with credit)."
+  ]
+ }
+]

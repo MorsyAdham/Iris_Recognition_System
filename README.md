@@ -105,15 +105,28 @@ Double-click `run.bat` (Windows), or run `./run.sh` (macOS/Linux). Either one st
 .venv\Scripts\python -m iris.app
 ```
 
-Options: `--camera N`, `--port P`, `--no-browser`. The app runs without the CASIA dataset; it needs a webcam and, on the first run only, the network to fetch the face model.
+Options: `--camera N`, `--port P`, `--no-browser`, `--demo FILE` (play a photo or video instead of the camera), `--db DIR` and `--rec DIR` (a separate database and sessions folder, for demonstrations). The app runs without the CASIA dataset; it needs a webcam (or `--demo`) and, on the first run only, the network to fetch the face model.
 
 - **Live**: the mirrored video with the iris circles and a distance guide ("Move closer", with the iris radius against the 12 px minimum). The side panel shows the latest good capture, each eye's crop, segmentation overlay and unwrapped strip, then the result: a name with its Hamming distance and confidence, or **Not registered**. Confidence maps the distance linearly from 0.50 (two unrelated irises, half the bits differ) = 0% to 0.25 = 100%.
 - **Register**: an unknown person is offered "Register this person?". "Not now" silences the prompt for 30 s, and the prompt returns for the next person once the face has left. Registration takes shots automatically, at least 0.4 s apart, up to 5 per eye. The name field opens once one eye has 3 good shots; an eye with fewer than 3 is left out of the saved record.
 - **Users**: the registered people with their face thumbnail, iris shots per eye and face shots. Delete asks for confirmation in the row.
 - **Analysis**: record a session through the running camera (a name label and 5–120 s). The report opens with one sentence ("Face and eye region say this is Adham. Iris code says not registered.") and one row per matcher: its answer, the share of frames agreeing, and the closest person's distance against the limit. Each row unfolds to the distance to every registered person and the answer frame by frame. Below, one frame shows what each matcher looked at. "Register as this name" registers the recorded person.
+- **How it works**: the project explained for readers with no programming background (`iris/web/explain/`, at `/explain/`). It also opens straight from `iris/web/explain/index.html`, offline.
 - **Settings**: the camera index (auto-detect by default), the live matcher and its threshold, saved in `db/settings.json`.
 
 One worker thread owns the camera, the face tracker and the vote. The web page polls `/api/state` four times a second and streams `/video.mjpg`. The server listens on 127.0.0.1 only, and enrolled templates stay in `db/` (gitignored).
+
+## How it works page
+
+`iris/web/explain/` is a static page: the pipeline step by step with real pictures, why each algorithm was chosen, the results as charts (with a threshold slider on the CASIA distances), the app's pages, the tools, and the limits. Every number and chart comes from `data.js`, which is built from the result files:
+
+```
+.venv\Scripts\python -m iris.evaluate --features iriscode            # also writes results/eval/iriscode/curves.json
+.venv\Scripts\python -m iris.session --evaluate --out results/eval/webcam.json
+.venv\Scripts\python -m iris.explain                                 # results -> iris/web/explain/data.js and img/
+```
+
+A part whose result file is missing keeps its previous values, so the page also builds from a fresh clone. `data.js` and the pictures are committed. No CASIA image is shown (its licence forbids redistribution) and no person who recorded a session appears: the pipeline pictures and app screenshots come from a CC BY 2.0 stock portrait played to the app with `--demo` and a throwaway `--db`/`--rec`. Credits are on the page and in `img/stock/credits.json`.
 
 ## Webcam matchers
 

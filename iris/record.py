@@ -1,6 +1,6 @@
 """Record webcam sessions for offline experiments: face crop + landmarks per usable frame.
 
-    python -m iris.record --label adham              # 60 s; files go to captures/rec/<label>/<time>/
+    python -m iris.record --label sam                # 60 s; files go to captures/rec/<label>/<time>/
     options: --seconds S, --camera N, --rate R (frames saved per second, default 4)
 
 Each saved frame is a lossless PNG of the face at the camera's full resolution

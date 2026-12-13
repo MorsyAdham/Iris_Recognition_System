@@ -145,6 +145,53 @@ class Camera:
         self._thread.join(timeout=2)
         self.cap.release()
 
+
+class DemoSource:
+    """Plays a still photo or a video file in place of the webcam (same latest()/stop() as Camera).
+
+    A photo is served as a new frame `fps` times a second; a video loops. Used for
+    demonstrations and screenshots, so no real person has to sit in front of the camera."""
+
+    def __init__(self, path: Path | str, fps: float = 15.0):
+        from .io import read_color
+        self.path, self.period = Path(path), 1.0 / fps
+        self._still = None
+        self._cap = None
+        if self.path.suffix.lower() in (".jpg", ".jpeg", ".png", ".bmp", ".webp"):
+            self._still = read_color(self.path)
+            if self._still is None:
+                raise RuntimeError(f"cannot read demo image {self.path}")
+        else:
+            self._cap = cv2.VideoCapture(str(self.path))
+            if not self._cap.isOpened():
+                raise RuntimeError(f"cannot open demo video {self.path}")
+        self._frame, self._n, self._next = None, 0, 0.0
+        self._lock = threading.Lock()
+
+    def start(self) -> "DemoSource":
+        return self
+
+    def latest(self) -> tuple[np.ndarray | None, int]:
+        with self._lock:
+            now = time.monotonic()
+            if now >= self._next:
+                self._next = now + self.period
+                if self._still is not None:
+                    self._frame = self._still
+                else:
+                    ok, frame = self._cap.read()
+                    if not ok:
+                        self._cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                        ok, frame = self._cap.read()
+                    if ok:
+                        self._frame = frame
+                self._n += 1
+            return self._frame, self._n
+
+    def stop(self) -> None:
+        if self._cap is not None:
+            self._cap.release()
+
     def __enter__(self):
         return self.start()
 

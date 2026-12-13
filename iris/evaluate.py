@@ -154,6 +154,25 @@ def evaluate(templates: TemplateSet, max_impostors: int = 1_000_000, seed: int =
 
 # ---------------------------------------------------------------- output
 
+def curve_summary(genuine: np.ndarray, impostor: np.ndarray, step: float = 0.01) -> dict:
+    """Small JSON form of the score distributions and the ROC, for charts drawn elsewhere.
+
+    Histogram: counts per bin of width `step` from 0 to the largest score. ROC: FAR and
+    FRR at thresholds every step/2 (accept when distance <= t)."""
+    top = float(np.ceil(max(genuine.max(), impostor.max()) / step) * step)
+    edges = np.round(np.arange(0.0, top + step / 2, step), 6)
+    ts = np.round(np.arange(0.0, top + step / 4, step / 2), 6)
+    g, i = np.sort(genuine), np.sort(impostor)
+    return {
+        "bin_edges": edges.tolist(),
+        "genuine_counts": np.histogram(genuine, edges)[0].tolist(),
+        "impostor_counts": np.histogram(impostor, edges)[0].tolist(),
+        "thresholds": ts.tolist(),
+        "far": (np.searchsorted(i, ts, side="right") / len(i)).round(7).tolist(),
+        "frr": (1 - np.searchsorted(g, ts, side="right") / len(g)).round(7).tolist(),
+    }
+
+
 def save_run(out_dir: Path, metrics: dict, curves: dict) -> None:
     import matplotlib
     matplotlib.use("Agg")
@@ -161,6 +180,8 @@ def save_run(out_dir: Path, metrics: dict, curves: dict) -> None:
 
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+    (out_dir / "curves.json").write_text(json.dumps(curve_summary(curves["genuine"], curves["impostor"])),
+                                         encoding="utf-8")
 
     g, i = curves["genuine"], curves["impostor"]
     bins = np.linspace(min(g.min(), i.min()), max(g.max(), i.max()), 80)
