@@ -271,10 +271,27 @@ Each entry uses the same fields:
 - Still open: identification of an upload-registered user from the live camera, with a real person.
 
 
-## S12 (in progress). How it works page as a study guide with one morphing walkthrough
-- **Wrong:** the first rebuild (dark cinematic scenes, round crops, ring decorations) did not read as a guide, and a reader new to the subject could not follow it. The user rejected it and gave their own study-guide site as the reference.
-- **Fix:** the page now follows that reference's structure in this project's colours: a split hero (paper above, night below, the headline crossing both), a contents list, parts that each open on a night band, tables, "in plain words", "common mistake" and "questions people ask" notes, dark formula blocks, one live chart and a glossary of 16 words. The pipeline is one pinned stage: as you scroll, one portrait becomes the face landmarks, one eye, the red channel, the quality checks, the edge search and the segmentation. A sharp close-up then gets the rubber-sheet grid and peels into the strip, which turns into the mask, the code, the comparison curves and the app's answer. Each of the 14 steps says what happens and why, with real numbers.
-- **How:** native scroll drives one progress value. A camera zooms from the frame to the face and then to the eye, using positions measured by template matching. The unroll draws 128 slices of the real strip on a canvas, each rotating from its angle on the ring to its column (counter-clockwise, as `normalize.py` unwraps). The bits are wiped in, and the distance curves draw themselves. The words live in a plain list that is shown without script and with reduced motion. Square pictures, no rounded crops. Night `#07080c` and blue `#0a84ff` come from the app, green and red mean same and different. Fonts are League Spartan and Figtree, both local.
+## S12 (in progress). How it works page as a scroll story
+- **Wrong:**
+  - The first rebuild (dark cinematic scenes, round crops) did not read as a guide.
+  - The second (a study guide with one walkthrough) was still a long page read by scrolling up and down. Its columns were off-centre, and its chart boxes did not match their neighbours' heights.
+- **Fix:**
+  - After the split hero and the contents, the page tells one story in five pinned scenes: the idea, one photo through every step, why these methods, how well it works (and how the app says "nobody"), and the webcam problem.
+  - In each scene the picture on a square stage changes beat by beat as you scroll, while the words beside it explain what happens and why.
+  - A dimming scrim with a bright window, and a bobbing blue label, glide to the part of the picture to look at: the pupil, the eyelid that is thrown out, the masked bits, the same-eye dip, the 0.40 line.
+  - The story ends with the line to drag yourself, the app's screens and the glossary, each centred.
+- **How:**
+  - One scene engine reads each scene's beats from a plain list (shown as is without script or with reduced motion) and builds the words, the step bar and the pointer.
+  - Layers fade by beat ranges, and the idea's eye zooms into its fibres.
+  - Per-scene moves: the walkthrough's camera zooms down to the eye and the canvas unrolls the ring; the method bars grow and the distance curves draw themselves; the result numbers count up, the line slides from 0.40 to 0.32 to 0.45 with live error rates, and a recorded session plays frame by frame.
+  - The window is a `clip-path` polygon with an even-odd hole, so it moves smoothly. Native scroll only. The bar marks the scene you are in.
 - **Where:** `iris/web/explain/index.html`, `explain.css`, `explain.js`.
-- **Why:** someone who has never heard of iris recognition should be able to follow one real picture through the whole system, and look up any word.
-- **Result:** design inspector 0 FAIL at 1440/768/390. Three warnings are defended: the hero word count counts the hidden coloured copy of the headline, no honest video exists, and the phone card-rows warning is accepted. The scene checker passes on desktop, phone and reduced motion. The page opens from the file and from `/explain/`, and `pytest -q` gives 77 passed.
+- **Why:** the reader should be told a story and shown where to look, not handed a document.
+- **Result:**
+  - Design inspector: 0 FAIL at 1440/768/390. Five warnings are defended:
+    - five scenes, and scenes taking 29 of the 40 screens, were asked for;
+    - the hero's hidden coloured copy doubles its word count;
+    - no honest video exists;
+    - the 23/43 px margins at 768 come from the hero's wrapped sentence.
+  - The scene checker passes on desktop, phone and reduced motion.
+  - `pytest -q`: 77 passed.

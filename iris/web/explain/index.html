@@ -18,7 +18,7 @@
 <section class="hero" id="top" aria-labelledby="title">
   <div class="field-low"></div>
   <h1 id="title"><span class="h1-top"><span class="ln"><span>An eye in.</span></span><span class="ln"><span style="--d:120ms">A name out.</span></span></span><span class="h1-low" aria-hidden="true"><span class="ln"><span>An eye in.</span></span><span class="ln"><span style="--d:120ms">A name out.</span></span></span></h1>
-  <div class="top"><div class="wrap"><span class="mark">Iris recognition</span><a class="btn" href="#walk">Start the walkthrough</a></div></div>
+  <div class="top"><div class="wrap"><span class="mark">Iris recognition</span><a class="btn" href="#idea">Start the story</a></div></div>
   <div class="sub"><div class="wrap">
     <p>How this project recognises a person from the pattern in their iris, explained from zero: a camera picture goes in, and a name, or “not registered”, comes out.</p>
     <div class="facts">
@@ -37,6 +37,7 @@
     <a href="#methods">Methods</a>
     <a href="#results">Results</a>
     <a href="#webcam">Webcam</a>
+    <a href="#try">Try it</a>
     <a href="#glossary">Glossary</a>
   </nav>
   <a class="btn app-link" href="/" hidden>Open the app</a>
@@ -44,84 +45,68 @@
 
 <!-- ============================================================ contents -->
 <section class="contents" aria-labelledby="contents-h"><div class="wrap">
-  <h2 id="contents-h">Six parts, then the words</h2>
+  <h2 id="contents-h">A story in five scenes</h2>
   <ol class="lineup">
-    <li><a href="#idea"><span class="t">The idea</span><span class="d">What the system has to do, and why the iris is a good thing to recognise people by.</span><span class="p">3 sections</span></a></li>
-    <li><a href="#walk"><span class="t">One photo, every step</span><span class="d">Scroll, and one real portrait turns into an eye, a strip, a code and a name.</span><span class="p">14 steps</span></a></li>
-    <li><a href="#methods"><span class="t">Why these methods</span><span class="d">The maths behind each step, in plain words and in formulas.</span><span class="p">4 formulas</span></a></li>
-    <li><a href="#results"><span class="t">How well it works</span><span class="d">The results on <span data-v="casia.metrics.templates|int">2,639</span> lab images, with a line you can move yourself.</span><span class="p">1 live chart</span></a></li>
-    <li><a href="#openset"><span class="t">Who is this, or nobody?</span><span class="d">How the app decides that a face belongs to no one it knows.</span><span class="p">2 rules</span></a></li>
-    <li><a href="#webcam"><span class="t">The webcam problem</span><span class="d">Why a laptop camera is hard for iris codes, and what the app does about it.</span><span class="p">3 matchers</span></a></li>
-    <li><a href="#glossary"><span class="t">Glossary</span><span class="d">Every technical word on this page, defined from zero.</span><span class="p">16 words</span></a></li>
+    <li><a href="#idea"><span class="t">The idea</span><span class="d">What the system has to do, and why it looks at the iris.</span><span class="p">6 beats</span></a></li>
+    <li><a href="#walk"><span class="t">One photo, every step</span><span class="d">One real portrait turns into an eye, a strip, a code and a name.</span><span class="p">14 steps</span></a></li>
+    <li><a href="#methods"><span class="t">Why these methods</span><span class="d">The maths behind each step, in plain words and in formulas.</span><span class="p">6 beats</span></a></li>
+    <li><a href="#results"><span class="t">How well it works</span><span class="d">The results on <span data-v="casia.metrics.templates|int">2,639</span> lab photos, and how the app says “nobody”.</span><span class="p">8 beats</span></a></li>
+    <li><a href="#webcam"><span class="t">The webcam problem</span><span class="d">Why a laptop camera is hard for iris codes, and what the app does about it.</span><span class="p">6 beats</span></a></li>
+    <li><a href="#try"><span class="t">Try it, then the app</span><span class="d">Move the line yourself, then see the app's screens and the glossary.</span><span class="p">16 words</span></a></li>
   </ol>
   <div class="howto">
-    <p>Read it top to bottom once. Every number on the page comes from the project's own result files, and every picture of an eye is made by the real program.</p>
+    <p>Just keep scrolling. The picture changes one beat at a time, and the blue label shows where to look.</p>
     <ul class="keys">
+      <li><span class="k spot"></span>The label and the bright window: look here</li>
       <li><span class="k plain"></span>In plain words: the idea again, simply</li>
       <li><span class="k warn"></span>A limit or a common mistake</li>
-      <li><span class="k ask"></span>Questions people ask, with answers</li>
       <li><span class="k formula"></span>The formula, for those who want it</li>
     </ul>
   </div>
 </div></section>
 
-<!-- ============================================================ part 1: the idea -->
-<section class="part" id="idea" aria-labelledby="idea-h">
-  <div class="opener"><div class="wrap">
-    <div><h2 id="idea-h">The idea</h2>
-    <p class="lead">What the system has to do, what it looks at, and why that part of the eye.</p></div>
-    <ul class="inpart"><li><a href="#big">The big picture</a></li><li><a href="#why-iris">Why the iris</a></li><li><a href="#two-eyes">Two eyes, two irises</a></li></ul>
-  </div></div>
-  <div class="wrap body">
-    <h3 id="big">The big picture</h3>
-    <p>A person sits in front of a laptop camera. The program has to answer one question: <b>who is this?</b> Either it names someone it has met before, or it says <b>not registered</b> and offers to remember the new person.</p>
-    <p>It answers by looking at the <b>iris</b>, the coloured ring around the black pupil. The program measures the fine pattern of lines, furrows and spots in that ring, writes it down as a list of <span data-v="macro.code_bits|int">8,192</span> yes-or-no answers (the <b>iris code</b>), and compares that list with the lists of everyone it knows.</p>
-    <table class="spec">
-      <thead><tr><th>Question</th><th>Answer in this project</th></tr></thead>
-      <tbody>
-        <tr><td>What goes in?</td><td>One picture from a webcam, many times a second (or an uploaded photo or video).</td></tr>
-        <tr><td>What comes out?</td><td>A name with a distance, or “not registered”.</td></tr>
-        <tr><td>What does it learn from?</td><td>Nothing is trained. Every step is a fixed, hand-built rule from classical image processing (OpenCV and NumPy, no neural network for the iris).</td></tr>
-        <tr><td>How was it tested?</td><td>On CASIA-Iris-Interval: <span data-v="casia.metrics.templates|int">2,639</span> close-up eye images of <span data-v="simulation.subjects|int">249</span> people, taken in near-infrared light.</td></tr>
-        <tr><td>How is a new person added?</td><td>Several good shots of each eye are saved under their name (registration, or <b>enrolment</b>).</td></tr>
-      </tbody>
-    </table>
-    <div class="note plain"><span class="lbl">In plain words</span><p>The program turns an eye into a barcode, and checks whether that barcode looks like one it already has.</p></div>
-
-    <div class="photo-row" id="why-iris">
-      <figure><img src="img/stock/green-eye.webp" alt="Close-up of a green human iris: fine radial lines and darker spots around a black pupil" width="1024" height="1024" loading="lazy"><figcaption>A human iris up close. The lines and spots are the pattern the program reads.</figcaption></figure>
-      <div>
-        <h3>Why the iris</h3>
-        <ul class="facts-list">
-          <li><b>It is detailed.</b> The fibres of the iris form a random pattern with far more detail than a face shape.</li>
-          <li><b>It is random.</b> The pattern forms by chance while the eye grows, so even identical twins have different irises.</li>
-          <li><b>It is stable.</b> The pattern stays the same for decades; only the pupil in the middle grows and shrinks with the light.</li>
-          <li><b>It is visible.</b> A camera can see it from a distance, without touching anything.</li>
-        </ul>
+<!-- ============================================================ scene: the idea -->
+<section class="story scene" id="idea" data-scene="idea" aria-labelledby="idea-h">
+  <div class="story-pin">
+    <div class="story-head wrap"><h2 id="idea-h">The idea</h2><p>Who is this, and why the iris?</p></div>
+    <div class="story-grid wrap">
+      <div class="story-say" aria-live="polite"></div>
+      <div class="stage" aria-hidden="true">
+        <img class="full" data-on="0-0" src="img/pipe-frame.jpg" alt="" width="1440" height="1187">
+        <img class="full zoom" data-on="1-3" src="img/stock/green-eye.webp" alt="" width="1024" height="1024">
+        <div class="duo" data-on="4-4"><img src="img/pipe-crop-L.jpg" alt="" width="280" height="280"><img src="img/pipe-crop-R.jpg" alt="" width="280" height="280"></div>
+        <img class="band pixel mid" data-on="5-5" src="img/macro-code.png" alt="" width="1024" height="128">
       </div>
     </div>
-
-    <h3 id="two-eyes">Two eyes, two irises</h3>
-    <p>Your left and right iris have different patterns, as different as two strangers' irises. So the program treats them as two separate irises, and when it can see both it averages their two distances into one.</p>
-    <div class="pair">
-      <figure><img src="img/pipe-crop-L.jpg" alt="The left eye of the stock portrait, cut out by the program" width="280" height="280" loading="lazy"><figcaption>Left eye, as the program cuts it out.</figcaption></figure>
-      <figure><img src="img/pipe-crop-R.jpg" alt="The right eye of the same portrait: a different iris pattern" width="280" height="280" loading="lazy"><figcaption>Right eye of the same person: a different pattern.</figcaption></figure>
-    </div>
-    <div class="note warn"><span class="lbl">Common mistake</span><p>“Left eye and right eye of one person should match.” They do not: the two patterns form independently, so a left iris compared with the same person's right iris scores like two strangers. Registration therefore saves shots of each eye.</p></div>
+    <ol class="story-bar wrap" aria-label="Beats"></ol>
   </div>
+  <ol class="story-rest wrap">
+    <li data-short="Who?" data-spot="44,40,34,13" data-tag="it looks at the eyes"><div><h3>Who is this?</h3>
+      <p>A person sits in front of a laptop camera. The program must say whether it has met them before: it names them, or says <b>not registered</b> and offers to remember them.</p>
+      <p class="why"><b>Why it matters:</b> no password, no card. The person only has to look at the camera.</p></div></li>
+    <li data-short="Iris" data-spot="64,22,30,56" data-tag="the iris: the coloured ring"><div><h3>It looks at the iris</h3>
+      <p>The iris is the coloured ring around the black pupil. Its fibres form a fine pattern of lines, furrows and spots: that pattern is what the program reads.</p></div></li>
+    <li data-short="Pupil" data-spot="36,36,28,28" data-tag="the pupil: it grows and shrinks"><div><h3>Only the pupil moves</h3>
+      <p>The pupil widens in the dark and narrows in bright light. The pattern around it stays the same for decades.</p></div></li>
+    <li data-short="Random" data-zoom="2.4,72,40" data-spot="25,25,50,50" data-tag="random fibres, up close"><div><h3>Every iris is random</h3>
+      <p>The pattern forms by chance while the eye grows, so even identical twins have different irises. It holds far more detail than the shape of a face.</p></div></li>
+    <li data-short="Two eyes" data-spot="2,26,47,48" data-tag="left eye: not like the right"><div><h3>Two eyes, two irises</h3>
+      <p>Your left and right iris differ as much as two strangers' do. So each eye is registered and compared on its own; when both are seen, their two distances are averaged.</p>
+      <p class="note warn"><b>Common mistake:</b> “my two eyes should match each other.” They do not.</p></div></li>
+    <li data-short="Barcode" data-spot="3,38,94,24" data-tag="8,192 black-or-white bits"><div><h3>An eye becomes a barcode</h3>
+      <p>The program writes the pattern down as <span data-v="macro.code_bits|int">8,192</span> yes-or-no answers, the <b>iris code</b>, and compares it with the code of everyone it knows. Nothing is trained: every step is a fixed rule (OpenCV and NumPy).</p>
+      <p class="note plain"><b>In plain words:</b> eye in, barcode out, find the closest barcode.</p></div></li>
+  </ol>
 </section>
 
-<!-- ============================================================ part 2: the walkthrough (one pinned scene) -->
-<section class="walk scene" id="walk" data-scene="walk" aria-labelledby="walk-h">
-  <div class="walk-pin">
-    <div class="walk-head wrap">
-      <h2 id="walk-h">One photo, every step</h2>
-      <p>Keep scrolling: the picture turns into the next step each time.</p>
-    </div>
-    <div class="walk-grid wrap">
-      <div class="walk-say" id="walk-say" aria-live="polite"></div>
-      <div class="walk-stage" id="walk-stage" aria-hidden="true">
-        <div class="world" id="world">
+<!-- ============================================================ scene: the walkthrough -->
+<section class="story scene" id="walk" data-scene="walk" aria-labelledby="walk-h">
+  <div class="story-pin">
+    <div class="story-head wrap"><h2 id="walk-h">One photo, every step</h2><p>The program, step by step, on one real portrait.</p></div>
+    <div class="story-grid wrap">
+      <div class="story-say" aria-live="polite"></div>
+      <div class="stage" id="walk-stage" aria-hidden="true">
+        <div class="world">
           <img class="w-frame" src="img/pipe-frame.jpg" alt="" width="1440" height="1187">
           <img class="w-face" src="img/pipe-landmarks.jpg" alt="" width="900" height="900">
           <img class="w-eye" data-l="crop" src="img/pipe-crop-L.jpg" alt="" width="280" height="280">
@@ -137,74 +122,72 @@
         </ul>
         <img class="full" data-l="macro" src="img/macro-seg.png" alt="" width="640" height="640">
         <img class="full" data-l="grid" src="img/macro-grid.jpg" alt="" width="960" height="960">
-        <canvas class="full" id="unroll" data-l="unroll"></canvas>
+        <canvas class="full" data-l="unroll"></canvas>
         <img class="band" data-l="strip" src="img/macro-strip.png" alt="" width="1024" height="128">
         <img class="band" data-l="mask" src="img/macro-strip-mask.png" alt="" width="1024" height="128">
         <img class="band pixel" data-l="code" src="img/macro-code.png" alt="" width="1024" height="128">
-        <svg class="shift" data-l="chart" id="walk-chart" viewBox="0 0 640 380"></svg>
+        <svg class="shift" data-l="chart" viewBox="0 0 640 380"></svg>
         <img class="full" data-l="result" src="img/app-result-card.jpg" alt="" width="400" height="400">
       </div>
     </div>
-    <ol class="walk-bar wrap" id="walk-bar" aria-label="Steps"></ol>
+    <ol class="story-bar wrap" aria-label="Steps"></ol>
   </div>
-
-  <!-- the same steps as a plain list: shown without script and with reduced motion; the scene reads its words from here -->
-  <ol class="walk-rest wrap" id="walk-rest">
-    <li data-step="frame" data-short="Camera">
+  <ol class="story-rest wrap">
+    <li data-step="frame" data-spot="26,24,60,60" data-tag="a face" data-short="Camera">
       <img src="img/pipe-frame.jpg" alt="The stock portrait used as the camera picture: a woman with red hair facing the camera" width="1440" height="1187" loading="lazy">
       <div><h3>A camera takes a picture</h3>
       <p>The webcam sends a new picture many times a second. Here a stock portrait plays the camera, so every step below is shown on one real face.</p>
       <p class="why"><b>Why:</b> everything starts from an ordinary photo. No special camera, nothing touches the eye.</p>
       <p class="fact"><span data-v="pictures.frame_size|shape">1920 × 1583</span> pixels</p></div>
     </li>
-    <li data-step="face" data-short="Face">
+    <li data-step="face" data-spot="58,31,17,14" data-tag="found: the left eye" data-short="Face">
       <img src="img/pipe-landmarks.jpg" alt="The face with small dots on it and yellow outlines around both eyes and irises" width="900" height="900" loading="lazy">
       <div><h3>Find the face and the eyes</h3>
       <p>A ready-made face model (MediaPipe) puts 478 points on the face: the white dots. Five points sit on each iris and give its centre and its size: the yellow rings.</p>
       <p class="why"><b>Why:</b> once the eyes are found, the slow steps only look at a small square instead of the whole picture.</p>
       <p class="fact">Takes <span data-v="pictures.timings_ms.landmarks|ms1">21.3 ms</span></p></div>
     </li>
-    <li data-step="crop" data-short="Eye">
+    <li data-step="crop" data-spot="12,12,76,76" data-tag="the iris" data-short="Eye">
       <img src="img/pipe-crop-L.jpg" alt="The left eye, cut out as a square" width="280" height="280" loading="lazy">
       <div><h3>Cut out one eye</h3>
       <p>A square <span data-v="gate.crop_scale|text">2.6</span> times as wide as the iris radius is cut out around the eye and resized to <span data-v="gate.crop_size|px0">280 px</span>. The right eye goes through the same steps on its own.</p>
       <p class="why"><b>Why:</b> every eye then arrives at the same size, whether the person sits close or far away.</p>
       <p class="fact">Crop and checks: <span data-v="pictures.timings_ms.crop_gate|ms1">0.4 ms</span></p></div>
     </li>
-    <li data-step="gray" data-short="Grey">
+    <li data-step="gray" data-spot="40,40,20,20" data-tag="the pupil stays dark" data-short="Grey">
       <img src="img/pipe-gray-L.png" alt="The same eye in grey" width="280" height="280" loading="lazy">
       <div><h3>Keep only the red light</h3>
       <p>The colour picture becomes grey by keeping only its red channel, one of the three colours every camera records.</p>
       <p class="why"><b>Why:</b> in red light the iris shows the most texture and the pupil stays dark. It is the closest a normal camera gets to the near-infrared light that iris scanners use.</p></div>
     </li>
-    <li data-step="gate" data-short="Checks">
+    <li data-step="gate" data-spot="0,72,100,28" data-tag="all four checks pass" data-short="Checks">
       <img src="img/pipe-gray-L.png" alt="The grey eye, which passed all four quality checks" width="280" height="280" loading="lazy">
       <div><h3>Check the picture is good enough</h3>
       <p>Four checks: is the iris big enough, is the picture sharp, is the eye open, and has the head stopped moving? This eye passes all four.</p>
       <p class="why"><b>Why:</b> a blurred or half-closed eye gives a wrong answer. Skipping a bad picture is better than guessing; the next one arrives a moment later.</p></div>
     </li>
-    <li data-step="search" data-short="Edge">
+    <li data-step="search" data-spot="66,20,30,60" data-tag="the edge is in this band" data-short="Edge">
       <img src="img/pipe-search-L.png" alt="The grey eye with a wide yellow ring where the iris edge is searched" width="280" height="280" loading="lazy">
       <div><h3>Search for the iris edge</h3>
       <p>The face model's guess gives a band (yellow) where the edge of the iris must be. Inside it, the program tries many circles and keeps the one where the picture changes most sharply from dark to bright.</p>
       <p class="why"><b>Why:</b> the edge of the iris is where the darker iris meets the white of the eye. It is the strongest dark-to-bright change around the pupil.</p>
       <p class="fact">The slowest step: <span data-v="pictures.timings_ms.segment|ms1">84.1 ms</span></p></div>
     </li>
-    <li data-step="seg" data-short="Iris">
+    <li data-step="seg" data-spot="15,4,70,24" data-tag="eyelid: thrown out" data-short="Iris">
       <img src="img/pipe-seg-L.png" alt="The eye with the pupil circled in red, the iris circled in green and the usable iris tinted green" width="280" height="280" loading="lazy">
       <div><h3>Keep only the iris</h3>
       <p>Red circle: the pupil. Green circle: the edge of the iris. Blue curves: the eyelids. The green tint marks the pixels that really are iris; eyelids, lashes and light reflections are thrown out.</p>
       <p class="why"><b>Why:</b> an eyelid or a reflection is not part of the pattern. Comparing it would only add noise.</p>
       <p class="fact"><span data-v="pictures.eyes.L.valid_fraction|pct1">61.4%</span> of this ring is usable</p></div>
     </li>
-    <li data-step="macro" data-short="Close-up">
+    <li data-step="macro" data-spot="36,37,29,29" data-tag="pupil, 46 px radius" data-short="Close-up">
       <img src="img/macro-seg.png" alt="A sharp close-up eye with the pupil circled in red, the iris circled in green and the usable iris tinted green" width="640" height="640" loading="lazy">
       <div><h3>Switch to a sharp close-up</h3>
       <p>In this portrait the iris radius is about <span data-v="pictures.eyes.L.scores.iris_px|px0">28 px</span>, and a real webcam gives only about <span data-v="webcam.iris_r_median|px0">17 px</span>: too small to show its texture. So from here on the same steps run on a sharp close-up photo, where you can see what each step does.</p>
       <p class="why"><b>Why:</b> the lab images the system was tested on look like this one: an iris about <span data-v="casia.segmentation.iris_r_median|px0">107 px</span> in radius.</p>
       <p class="fact">Pupil <span data-v="macro.pupil_r|px0">46 px</span>, iris <span data-v="macro.iris_r|px0">152 px</span> in radius</p></div>
     </li>
-    <li data-step="grid" data-short="Grid">
+    <li data-step="grid" data-spot="74,44,12,12" data-tag="one point to read" data-short="Grid">
       <img src="img/macro-grid.jpg" alt="The close-up eye with rings and spokes drawn between the pupil and the iris edge" width="960" height="960" loading="lazy">
       <div><h3>Lay a grid over the ring</h3>
       <p>Rings from the pupil out to the iris edge, and spokes all the way round. Every crossing is a point the program will read.</p>
@@ -217,28 +200,28 @@
       <p class="why"><b>Why:</b> if the head tilts, the strip only slides left or right, which is easy to undo later.</p>
       <p class="fact"><span data-v="strip_rows|int">64</span> × <span data-v="strip_cols|int">512</span> points, whatever the size of the eye</p></div>
     </li>
-    <li data-step="mask" data-short="Mask">
+    <li data-step="mask" data-spot="45,50,50,12" data-tag="eyelid: ignored" data-short="Mask">
       <img src="img/macro-strip-mask.png" alt="The strip with the eyelid parts tinted pink" width="1024" height="128" loading="lazy">
       <div><h3>Mark what to ignore</h3>
       <p>Pink shows the points that were eyelid or lashes. They are remembered in a <b>mask</b> and are never compared.</p>
       <p class="why"><b>Why:</b> two pictures of the same eye are covered by the eyelid in different places. Only points that are clear in both pictures are fair to compare.</p>
       <p class="fact"><span data-v="macro.valid_fraction|pct1">61.4%</span> of the strip is clear</p></div>
     </li>
-    <li data-step="code" data-short="Code">
+    <li data-step="code" data-spot="45,67,50,12" data-tag="grey: not trusted" data-short="Code">
       <img class="pixel" src="img/macro-code.png" alt="The iris code: black and white bits, grey where the bits are not trusted" width="1024" height="128" loading="lazy">
       <div><h3>Turn the texture into bits</h3>
       <p>A filter slides along each row of the strip and asks two yes-or-no questions at each point, about which way the texture is waving there. Each answer is one <b>bit</b>: black or white. Grey bits are not trusted (masked, or too faint).</p>
       <p class="why"><b>Why:</b> yes-or-no answers survive changes in light and contrast, and comparing bits is extremely fast.</p>
       <p class="fact"><span data-v="macro.code_shape|shape">16 × 256 × 2</span> = <span data-v="macro.code_bits|int">8,192</span> bits</p></div>
     </li>
-    <li data-step="compare" data-short="Compare">
+    <li data-step="compare" data-spot="45,70,16,12" data-tag="same eye: lowest point" data-short="Compare">
       <svg class="shift" viewBox="0 0 640 380" role="img" aria-label="Distance against how far one code is slid: the same eye drops far below the threshold, a different eye stays near 0.5"></svg>
       <div><h3>Compare with everyone registered</h3>
       <p>Two codes are laid on top of each other and the program counts the share of bits that disagree: the <b>distance</b>. It slides one code up to <span data-v="matching.max_shift|text">8</span> columns each way to undo a head tilt, and keeps the best.</p>
       <p class="why"><b>Why:</b> two different irises disagree on about half of their bits, like two series of coin tosses. The same iris disagrees on far fewer.</p>
       <p class="fact">Green: the same eye. Red: a different eye.</p></div>
     </li>
-    <li data-step="decide" data-short="Decide">
+    <li data-step="decide" data-spot="4,8,92,22" data-tag="the answer" data-short="Decide">
       <img src="img/app-result-card.jpg" alt="The app's result card naming the registered person, with the distance and the vote" width="400" height="400" loading="lazy">
       <div><h3>Decide: a name, or nobody</h3>
       <p>If the closest registered person is below <span data-v="matching.threshold|f2">0.40</span>, and <span data-v="matching.votes|text">3</span> good pictures in a row agree, the app shows the name. Otherwise it says <b>not registered</b> and offers to register the person.</p>
@@ -248,75 +231,140 @@
   </ol>
 </section>
 
-<!-- ============================================================ part 3: methods -->
-<section class="part" id="methods" aria-labelledby="methods-h">
-  <div class="opener"><div class="wrap">
-    <div><h2 id="methods-h">Why these methods</h2>
-    <p class="lead">The walkthrough showed what happens. This part says how, and why each choice was made.</p></div>
-    <ul class="inpart"><li><a href="#m-edge">Finding the circles</a></li><li><a href="#m-sheet">The rubber sheet</a></li><li><a href="#m-code">The iris code</a></li><li><a href="#m-dist">The distance</a></li><li><a href="#m-old">The old method</a></li></ul>
-  </div></div>
-  <div class="wrap body">
-    <h3 id="m-edge">Finding the circles</h3>
-    <p>For a candidate circle the program adds up the brightness just inside it and just outside it. The circle where the outside is brightest compared with the inside is the edge. This is Daugman's <b>integro-differential operator</b>, the classic method from the first iris systems.</p>
-    <div class="formula"><p class="eq">best circle = the (x, y, r) with the largest jump: <b>mean outside − mean inside</b></p><span class="cap">The pupil is found first, from the darkest round blob. The iris edge is searched only on the left, right and lower sides, because the upper edge is usually under the eyelid.</span></div>
-    <div class="side-by-side">
-      <figure><img src="img/pipe-search-L.png" alt="Webcam-size eye with the yellow search band and the circles found" width="280" height="280" loading="lazy"><figcaption>Webcam eye: the search band from the face model.</figcaption></figure>
-      <figure><img src="img/macro-seg.png" alt="Close-up eye with the pupil and iris circles and the eyelid curves" width="640" height="640" loading="lazy"><figcaption>Close-up: circles, eyelid curves and the usable iris.</figcaption></figure>
+<!-- ============================================================ scene: methods -->
+<section class="story scene" id="methods" data-scene="methods" aria-labelledby="methods-h">
+  <div class="story-pin">
+    <div class="story-head wrap"><h2 id="methods-h">Why these methods</h2><p>The maths behind the steps, in plain words.</p></div>
+    <div class="story-grid wrap">
+      <div class="story-say" aria-live="polite"></div>
+      <div class="stage" aria-hidden="true">
+        <img class="full" data-on="0-0" src="img/macro-seg.png" alt="" width="640" height="640">
+        <img class="full" data-on="1-1" src="img/macro-grid.jpg" alt="" width="960" height="960">
+        <svg class="fig" data-on="2-2" id="m-filter" viewBox="0 0 640 300"></svg>
+        <svg class="fig" data-on="3-3" id="m-shift" viewBox="0 0 640 380"></svg>
+        <div class="versus fig" data-on="4-4">
+          <p class="vs-h">Equal error rate (lower is better)</p>
+          <div class="vs-row old"><span>Old: 8 numbers</span><i style="--w:1"></i><b data-v="casia.legacy.eer|pct1">15.6%</b></div>
+          <div class="vs-row new"><span>Now: iris code</span><i id="vs-eer" style="--w:.073"></i><b data-v="casia.metrics.eer|pct2">1.14%</b></div>
+          <p class="vs-h">Named right first time (higher is better)</p>
+          <div class="vs-row old"><span>Old: 8 numbers</span><i id="vs-r-old" style="--w:.265"></i><b data-v="casia.legacy.rank1|pct1">26.5%</b></div>
+          <div class="vs-row new"><span>Now: iris code</span><i id="vs-r-new" style="--w:.974"></i><b data-v="casia.metrics.rank1|pct1">97.4%</b></div>
+        </div>
+        <img class="band pixel mid" data-on="5-5" src="img/macro-code.png" alt="" width="1024" height="128">
+        <p class="card" data-on="0-0">best circle = the (x, y, r) with the largest <b>mean outside − mean inside</b></p>
+        <p class="card" data-on="1-1">point(r, θ) = <b>(1 − r)</b> · pupil(θ) + <b>r</b> · iris(θ)</p>
+        <p class="card" data-on="2-2">bit 1 = <b>real part &gt; 0</b> · bit 2 = <b>imaginary part &gt; 0</b></p>
+        <p class="card" data-on="3-3">distance = <b>bits that differ</b> ÷ <b>bits trusted in both</b></p>
+      </div>
     </div>
-
-    <h3 id="m-sheet">The rubber sheet</h3>
-    <p>Each point of the strip is a mix of a point on the pupil circle and a point on the iris circle, at the same angle. The two circles do not need to share a centre.</p>
-    <div class="formula"><p class="eq">point(r, θ) = <b>(1 − r)</b> · pupil(θ) + <b>r</b> · iris(θ)</p><span class="cap">r runs from 0 (pupil edge) to 1 (iris edge) over <span data-v="strip_rows|int">64</span> rows; θ runs once round the eye over <span data-v="strip_cols|int">512</span> columns.</span></div>
-    <div class="note plain"><span class="lbl">In plain words</span><p>Like stretching a rubber ring onto a table: however wide the pupil, the ring always becomes the same rectangle.</p></div>
-
-    <h3 id="m-code">The iris code</h3>
-    <p>Each row of the strip is filtered with a <b>log-Gabor</b> filter: a small wave, about <span data-v="filter.wavelength|text">24</span> columns long, that responds to texture of that size. The response has two parts, and the sign of each part is one bit.</p>
-    <div class="formula"><p class="eq">bit 1 = <b>real part &gt; 0</b> &nbsp;&nbsp; bit 2 = <b>imaginary part &gt; 0</b></p><span class="cap">Only every 4th row and every 2nd column is kept: neighbouring points say almost the same thing. A bit whose response is near zero is marked as not trusted.</span></div>
-    <figure class="chart-fig"><svg class="chart" id="chart-filter" viewBox="0 0 640 220" role="img" aria-label="The two halves of the filter: an even wave and an odd wave"></svg><figcaption>The filter's two halves. One asks “is the texture bright or dark here?”, the other “is it getting brighter or darker?”.</figcaption></figure>
-
-    <h3 id="m-dist">The distance</h3>
-    <div class="formula"><p class="eq">distance = <b>bits that differ</b> ÷ <b>bits trusted in both codes</b></p><span class="cap">Tried at every slide from −<span data-v="matching.max_shift|text">8</span> to +<span data-v="matching.max_shift|text">8</span> columns; the smallest value counts. 0 means identical, about 0.5 means unrelated.</span></div>
-    <div class="archrow">
-      <figure class="chart-fig"><svg class="chart shift" id="chart-shift" viewBox="0 0 640 380" role="img" aria-label="Distance against slide for the same eye and for a different eye"></svg><figcaption>One code slid against another. The same eye (green) dips once the slide lines the pattern up; a different eye (red) never does.</figcaption></figure>
-      <div class="note ask"><span class="lbl">Questions people ask</span><ul>
-        <li><b>Why 0.5 for strangers?</b> Two unrelated codes agree on each bit by chance, like two coins, so about half the bits differ.</li>
-        <li><b>Why slide?</b> A head tilted by a few degrees turns the ring, and turning the ring slides the strip sideways.</li>
-        <li><b>Is it fast?</b> Yes: the bits are packed 64 at a time and compared with one machine instruction.</li>
-      </ul></div>
-    </div>
-
-    <h3 id="m-old">The old method, and why it was replaced</h3>
-    <p>The first version of this project described each iris with 8 numbers from a few Gabor filters and compared them by plain distance. It was simple, and it lost almost all of the pattern.</p>
-    <table class="spec num">
-      <thead><tr><th>Method</th><th>Equal error rate</th><th>Named right first time</th><th>Separation d′</th></tr></thead>
-      <tbody>
-        <tr><td>Old: 8 numbers, plain distance</td><td data-v="casia.legacy.eer|pct1">15.6%</td><td data-v="casia.legacy.rank1|pct1">26.5%</td><td data-v="casia.legacy.d_prime|f2">1.85</td></tr>
-        <tr><td>Now: <span data-v="macro.code_bits|int">8,192</span>-bit iris code, masked distance</td><td data-v="casia.metrics.eer|pct2">1.14%</td><td data-v="casia.metrics.rank1|pct1">97.4%</td><td data-v="casia.metrics.d_prime|f2">4.65</td></tr>
-      </tbody>
-    </table>
-    <div class="note warn"><span class="lbl">Common mistake</span><p>“More filters would have fixed the old method.” The problem was the 8 numbers themselves: averaging over the whole iris throws away where each detail is. The iris code keeps the position of every detail.</p></div>
+    <ol class="story-bar wrap" aria-label="Beats"></ol>
   </div>
+  <ol class="story-rest wrap">
+    <li data-short="Circles" data-spot="76,18,24,40" data-tag="biggest dark-to-bright jump"><div><h3>Finding the circles</h3>
+      <p>For each candidate circle the program compares the brightness just outside it with just inside it. The circle with the biggest jump is the edge: Daugman's <b>integro-differential operator</b>.</p>
+      <p class="why"><b>Why:</b> the pupil is found first, from the darkest round blob. The iris edge is searched on the sides and below, because the eyelid usually covers the top.</p></div></li>
+    <li data-short="Sheet" data-spot="74,42,13,13" data-tag="r = 0.5 at one angle"><div><h3>The rubber sheet</h3>
+      <p>Each point of the strip mixes a point on the pupil circle with a point on the iris circle at the same angle. r runs from 0 at the pupil to 1 at the edge.</p>
+      <p class="note plain"><b>In plain words:</b> like stretching a rubber ring flat. However wide the pupil, the ring becomes the same <span data-v="strip_rows|int">64</span> × <span data-v="strip_cols|int">512</span> rectangle.</p></div></li>
+    <li data-short="Filter" data-spot="38,32,24,34" data-tag="one wave, about 24 columns"><div><h3>The iris code</h3>
+      <p>Each strip row is filtered with a <b>log-Gabor</b> filter: a small wave about <span data-v="filter.wavelength|text">24</span> columns long. Its two halves each give one bit, from the sign of their answer.</p>
+      <p class="why"><b>Why:</b> only every 4th row and 2nd column is kept, since neighbours say the same thing. A bit whose answer is near zero is not trusted.</p></div></li>
+    <li data-short="Distance" data-spot="43,52,18,18" data-tag="same eye dips when lined up"><div><h3>The distance</h3>
+      <p>The share of bits that differ, counting only bits trusted in both codes. One code slides up to <span data-v="matching.max_shift|text">8</span> columns each way to undo a head tilt, and the smallest value counts.</p>
+      <p class="why"><b>Why:</b> 0 means identical. Two unrelated irises land near 0.5, like two series of coin tosses.</p></div></li>
+    <li data-short="Old vs new" data-spot="2,34,96,18" data-tag="from 15.6% to 1.14%"><div><h3>Why the old method lost</h3>
+      <p>The project's first version described each iris with 8 numbers and compared them by plain distance. Averaging over the iris threw away where each detail sits; the iris code keeps every position.</p></div></li>
+    <li data-short="Questions" data-spot="3,38,94,24" data-tag="64 bits compared in one step"><div><h3>Questions people ask</h3>
+      <p><b>Why 0.5 for strangers?</b> Two unrelated codes agree on each bit by chance, like two coins.</p>
+      <p><b>Why slide?</b> A tilted head turns the ring, and turning the ring slides the strip sideways.</p>
+      <p><b>Is it fast?</b> Yes: bits are packed 64 at a time and compared with one machine instruction.</p></div></li>
+  </ol>
 </section>
 
-<!-- ============================================================ part 4: results -->
-<section class="part" id="results" aria-labelledby="results-h">
-  <div class="opener"><div class="wrap">
-    <div><h2 id="results-h">How well it works</h2>
-    <p class="lead">Tested on <span data-v="casia.metrics.templates|int">2,639</span> lab images of <span data-v="casia.metrics.identities|int">395</span> different irises.</p></div>
-    <ul class="inpart"><li><a href="#r-numbers">The numbers</a></li><li><a href="#threshold">Where to draw the line</a></li><li><a href="#r-roc">Strangers against misses</a></li></ul>
-  </div></div>
-  <div class="wrap body">
-    <h3 id="r-numbers">The numbers</h3>
-    <div class="numbers">
-      <div><b data-v="casia.metrics.eer|pct2">1.14%</b><span>equal error rate: the setting where wrongly accepting a stranger and wrongly rejecting the right person are equally likely</span></div>
-      <div><b data-v="casia.metrics.rank1|pct1">97.4%</b><span>of searches put the right iris first among <span data-v="casia.metrics.rank1_gallery|int">395</span></span></div>
-      <div><b data-v="casia.metrics.d_prime|f2">4.65</b><span>d′, how far apart the “same” and “different” distances are (above 4 is clearly separate)</span></div>
+<!-- ============================================================ scene: results -->
+<section class="story scene" id="results" data-scene="results" aria-labelledby="results-h">
+  <div class="story-pin">
+    <div class="story-head wrap"><h2 id="results-h">How well it works</h2><p><span data-v="casia.metrics.templates|int">2,639</span> lab photos, then strangers.</p></div>
+    <div class="story-grid wrap">
+      <div class="story-say" aria-live="polite"></div>
+      <div class="stage" aria-hidden="true">
+        <div class="nums fig" data-on="0-0">
+          <div><b data-count="casia.metrics.eer" data-fmt="pct2">1.14%</b><span>equal error rate</span></div>
+          <div><b data-count="casia.metrics.rank1" data-fmt="pct1">97.4%</b><span>named right first time</span></div>
+          <div><b data-count="casia.metrics.d_prime" data-fmt="f2">4.65</b><span>separation d′ (above 4: clearly apart)</span></div>
+        </div>
+        <div class="fig hist" data-on="1-4">
+          <svg id="r-hist" viewBox="0 0 760 300"></svg>
+          <p class="readout"><span>Line at <b id="r-thr">–</b></span><span>Strangers let in <b id="r-far">–</b></span><span>Right person refused <b id="r-frr">–</b></span></p>
+        </div>
+        <svg class="fig" data-on="5-5" id="r-roc" viewBox="0 0 760 360"></svg>
+        <div class="fig tablefig" data-on="6-6"><table class="spec num dark"><thead><tr><th>Line</th><th>Named right</th><th>Refused</th><th>Strangers in</th></tr></thead><tbody id="sweep"></tbody></table></div>
+        <svg class="fig" data-on="7-7" id="r-vote" viewBox="0 0 640 214"></svg>
+      </div>
     </div>
-    <p>Behind these: <span data-v="casia.metrics.genuine_pairs|int">8,932</span> comparisons of the same iris and <span data-v="casia.metrics.impostor_pairs|int">1,000,000</span> comparisons of different irises. Same iris: average distance <span data-v="casia.metrics.genuine_mean|f2">0.29</span>. Different irises: <span data-v="casia.metrics.impostor_mean|f2">0.48</span>.</p>
+    <ol class="story-bar wrap" aria-label="Beats"></ol>
+  </div>
+  <ol class="story-rest wrap">
+    <li data-short="Numbers" data-spot="0,6,100,30" data-tag="lower is better"><div><h3>Tested on <span data-v="casia.metrics.templates|int">2,639</span> lab photos</h3>
+      <p><span data-v="casia.metrics.identities|int">395</span> irises from <span data-v="simulation.subjects|int">249</span> people, taken close up in near-infrared light. <span data-v="casia.metrics.genuine_pairs|int">8,932</span> same-iris pairs and <span data-v="casia.metrics.impostor_pairs|int">1,000,000</span> stranger pairs were compared.</p></div></li>
+    <li data-short="Two hills" data-spot="14,28,36,36" data-tag="same iris: around 0.29"><div><h3>Two hills of distances</h3>
+      <p>Green: the same iris, around <span data-v="casia.metrics.genuine_mean|f2">0.29</span>. Red: different irises, around <span data-v="casia.metrics.impostor_mean|f2">0.48</span>. The gap between the hills is why the method works.</p></div></li>
+    <li data-short="The line" data-thr="0.40" data-spot="54,28,9,38" data-tag="the app's line: 0.40"><div><h3>Draw a line between them</h3>
+      <p>Below the line: the same person. Above it: someone else. At 0.40 no stranger out of a million gets in.</p>
+      <p class="note plain"><b>In plain words:</b> the line decides how alike two codes must be.</p></div></li>
+    <li data-short="Strict" data-thr="0.32" data-spot="41,28,9,38" data-tag="stricter: more refusals"><div><h3>A stricter line</h3>
+      <p>Move the line left and strangers still never get in, but far more of the right people are refused and must try again.</p></div></li>
+    <li data-short="Equal" data-thr="0.45" data-spot="63,28,9,38" data-tag="equal errors: 1.14% each"><div><h3>A looser line</h3>
+      <p>At about <span data-v="casia.metrics.eer_threshold|f2">0.45</span> both mistakes are equally likely, <span data-v="casia.metrics.eer|pct2">1.14%</span> each. That is the <b>equal error rate</b>, the usual one-number score.</p></div></li>
+    <li data-short="Every line" data-spot="45,29,15,15" data-tag="1 stranger in 1,000"><div><h3>Every line at once</h3>
+      <p>Letting in 1 stranger in 1,000 still accepts <span data-v="casia.metrics.frr_at_far_0.1%|pctinv1">98.3%</span> of the right people.</p>
+      <p class="note warn"><b>A limit:</b> these are lab photos from an iris camera, not a webcam in a lit room.</p></div></li>
+    <li data-short="Nobody" data-spot="4,43,92,6" data-tag="the app's 0.40"><div><h3>Who is this, or nobody?</h3>
+      <p><span data-v="simulation.enrolled_users|int">112</span> of the <span data-v="simulation.subjects|int">249</span> people were registered; the rest played strangers. With both eyes at 0.40, every registered person was named and no stranger got in.</p></div></li>
+    <li data-short="Votes" data-spot="4,52,92,10" data-tag="what the screen shows"><div><h3>Three pictures must agree</h3>
+      <p>The live app waits until <span data-v="matching.votes|text">3</span> good pictures in a row give the same answer. Pictures that fail the checks do not count, so a single bad frame never changes the name.</p></div></li>
+  </ol>
+</section>
 
-    <div class="live" id="threshold">
-      <h4>Where to draw the line</h4>
-      <p>Every comparison gives a distance. Below the line the app says “same person”, above it “someone else”. Move the line and watch the two kinds of mistake trade places.</p>
+<!-- ============================================================ scene: webcam -->
+<section class="story scene" id="webcam" data-scene="webcam" aria-labelledby="web-h">
+  <div class="story-pin">
+    <div class="story-head wrap"><h2 id="web-h">The webcam problem</h2><p>Too few pixels, in the wrong light.</p></div>
+    <div class="story-grid wrap">
+      <div class="story-say" aria-live="polite"></div>
+      <div class="stage" aria-hidden="true">
+        <img class="full" data-on="0-0" src="img/pipe-crop-L.jpg" alt="" width="280" height="280">
+        <img class="full pixel" data-on="1-1" src="img/webcam-native.png" alt="" width="280" height="280">
+        <img class="full" data-on="2-2" src="img/webcam-seg.png" alt="" width="280" height="280">
+        <svg class="fig" data-on="3-3" id="w-radius" viewBox="0 0 760 300"></svg>
+        <svg class="fig" data-on="4-4" id="w-matchers" viewBox="0 0 760 360"></svg>
+        <img class="full contain" data-on="5-5" src="img/app-analysis.jpg" alt="" width="1440" height="900">
+      </div>
+    </div>
+    <ol class="story-bar wrap" aria-label="Beats"></ol>
+  </div>
+  <ol class="story-rest wrap">
+    <li data-short="Lab eye" data-spot="12,12,76,76" data-tag="iris radius 28 px"><div><h3>A webcam sees a tiny iris</h3>
+      <p>Iris cameras fill the picture with one eye in near-infrared light, which shows even dark irises' texture. A webcam sees the whole face in ordinary light.</p></div></li>
+    <li data-short="Shrunk" data-spot="12,12,76,76" data-tag="iris radius 14 px"><div><h3>Shrunk to webcam size</h3>
+      <p>At webcam size the iris is a few blocky pixels. The circles can still be found, but the texture the code needs is gone.</p></div></li>
+    <li data-short="Circles" data-spot="20,10,60,80" data-tag="circles found, no texture"><div><h3>The circles survive, the pattern does not</h3>
+      <p>Segmentation still works on this small eye. What is missing is detail: every bit of the code would be guessing.</p></div></li>
+    <li data-short="Sizes" data-spot="10,32,16,36" data-tag="webcam: about 17 px"><div><h3>Real webcam frames</h3>
+      <p>Lab photos: a median iris radius of <span data-v="casia.segmentation.iris_r_median|px0">107 px</span>. Real webcam frames: <span data-v="webcam.iris_r_median|px0">17 px</span>, six times smaller.</p></div></li>
+    <li data-short="Matchers" data-spot="2,28,96,15" data-tag="iris code: no better than strangers"><div><h3>Three matchers</h3>
+      <p>So the app scores every face three ways: the <b>iris code</b>, the <b>eye region</b> (skin, lids and brows, by their texture) and the <b>face</b> (a ready-made recogniser). Across <span data-v="webcam.sessions|int">5</span> sessions only the last two stay low for the same person.</p></div></li>
+    <li data-short="A limit" data-spot="28,20,46,14" data-tag="labelled “uncalibrated”"><div><h3>Not finished yet</h3>
+      <p>Only one person has been recorded, so the webcam lines are not yet tested against strangers. Until a second person is recorded, the app labels its webcam answers <b>uncalibrated</b>.</p></div></li>
+  </ol>
+</section>
+
+<!-- ============================================================ try it -->
+<section class="part" id="try" aria-labelledby="try-h">
+  <div class="wrap center">
+    <h2 id="try-h" class="part-h">Now you move the line</h2>
+    <div class="live">
+      <p>Every comparison gives a distance. Below the line the app says “same person”, above it “someone else”. Drag it and watch the two mistakes trade places.</p>
       <div class="ctrl">
         <label for="thr">Line at</label>
         <input type="range" id="thr" min="0.2" max="0.55" step="0.005" value="0.4" aria-describedby="thr-help">
@@ -330,63 +378,17 @@
       <p id="thr-help" class="hint">Distances run from 0 (identical) to about 0.5 (unrelated).</p>
       <svg class="chart" id="chart-hist" viewBox="0 0 760 300" role="img" aria-label="Two distributions of distance: the same iris on the left, different irises on the right, with the line"></svg>
       <div class="out">
-        <span>Strangers accepted</span><b><span id="far">0%</span> (<span id="far-n">0</span> of <span data-v="casia.metrics.impostor_pairs|int">1,000,000</span>)</b>
+        <span>Strangers let in</span><b><span id="far">0%</span> (<span id="far-n">0</span> of <span data-v="casia.metrics.impostor_pairs|int">1,000,000</span>)</b>
         <span>Right person refused</span><b id="frr">0%</b>
       </div>
     </div>
-
-    <h3 id="r-roc">Strangers against misses</h3>
-    <p>The same trade-off for every line at once. Read along the bottom: how many strangers you are willing to let in; up the side: how many right people get in.</p>
-    <figure class="chart-fig"><svg class="chart" id="chart-roc" viewBox="0 0 760 360" role="img" aria-label="Share of right people accepted against share of strangers accepted"></svg><figcaption>With 1 stranger in 1,000 let in, <span data-v="casia.metrics.frr_at_far_0.1%|pctinv1">98.3%</span> of the right people still get in.</figcaption></figure>
-    <div class="note warn"><span class="lbl">A limit</span><p>These are lab results: near-infrared close-ups taken with an iris camera. A laptop webcam in a lit room is much harder (see the webcam problem below).</p></div>
   </div>
 </section>
 
-<!-- ============================================================ part 5: open set -->
-<section class="part" id="openset" aria-labelledby="open-h">
-  <div class="opener"><div class="wrap">
-    <div><h2 id="open-h">Who is this, or nobody?</h2>
-    <p class="lead">The app must also notice when a face belongs to no one it knows.</p></div>
-    <ul class="inpart"><li><a href="#o-sim">A test with strangers</a></li><li><a href="#o-vote">Three pictures must agree</a></li></ul>
-  </div></div>
-  <div class="wrap body">
-    <h3 id="o-sim">A test with strangers</h3>
-    <p>To test this, <span data-v="simulation.enrolled_users|int">112</span> of the <span data-v="simulation.subjects|int">249</span> lab people were registered and everyone else was a stranger. Then every left-over picture asked: who is this?</p>
-    <table class="spec num">
-      <thead><tr><th>Line at</th><th>Registered people named right</th><th>Registered people refused</th><th>Strangers let in</th></tr></thead>
-      <tbody id="sweep"></tbody>
-    </table>
-    <p class="small">Both eyes, distances averaged; <span data-v="simulation.at_default.fused.known_probes|int">326</span> registered and <span data-v="simulation.at_default.fused.unknown_probes|int">428</span> stranger searches.</p>
-
-    <h3 id="o-vote">Three pictures must agree</h3>
-    <p>The live app never decides on one picture. It waits until <span data-v="matching.votes|text">3</span> good pictures in a row give the same answer; pictures that fail the checks do not count.</p>
-    <figure class="chart-fig"><svg class="chart" id="chart-vote" viewBox="0 0 640 214" role="img" aria-label="Each frame's answer and what the screen showed, from a recorded session"></svg><figcaption>A real recorded session: the top row is each picture's answer, the bottom row is what the screen showed.</figcaption></figure>
-  </div>
-</section>
-
-<!-- ============================================================ part 6: webcam -->
-<section class="part" id="webcam" aria-labelledby="web-h">
-  <div class="opener"><div class="wrap">
-    <div><h2 id="web-h">The webcam problem</h2>
-    <p class="lead">A laptop camera sees the iris far smaller, and in the wrong light.</p></div>
-    <ul class="inpart"><li><a href="#w-size">Too few pixels</a></li><li><a href="#w-matchers">Three matchers</a></li><li><a href="#w-app">The app</a></li></ul>
-  </div></div>
-  <div class="wrap body">
-    <h3 id="w-size">Too few pixels</h3>
-    <p>Lab iris cameras fill the picture with the eye and light it with near-infrared, which shows even dark irises' texture. A webcam sees the whole face in visible light: the iris is a small, dim patch.</p>
-    <div class="trio">
-      <figure><img src="img/pipe-crop-L.jpg" alt="Eye crop from the stock photo at full size" width="280" height="280" loading="lazy"><figcaption>The portrait's eye, iris radius <span data-v="pictures.eyes.L.scores.iris_px|px0">28 px</span>.</figcaption></figure>
-      <figure><img class="pixel" src="img/webcam-native.png" alt="The same eye shrunk to webcam size: blocky, without texture" width="280" height="280" loading="lazy"><figcaption>Shrunk to a radius of <span data-v="pictures.webcam.iris_px|px0">14 px</span>, as a webcam sees it.</figcaption></figure>
-      <figure><img src="img/webcam-seg.png" alt="The small eye segmented: the circles are still found" width="280" height="280" loading="lazy"><figcaption>The circles are still found, but the texture is gone.</figcaption></figure>
-    </div>
-    <figure class="chart-fig"><svg class="chart" id="chart-radius" viewBox="0 0 760 260" role="img" aria-label="Iris radius in pixels: lab images around 107, webcam around 17"></svg><figcaption>Iris radius in pixels. Lab images (dark) against real webcam frames (red).</figcaption></figure>
-
-    <h3 id="w-matchers">Three matchers</h3>
-    <p>So the app scores every face three ways and shows all three: the <b>iris code</b>; the <b>eye region</b> (the skin, lids and brows around the eye, described by their texture); and the <b>face</b> (a ready-made face recogniser). Each matcher has its own line.</p>
-    <figure class="chart-fig"><svg class="chart" id="chart-webcam" viewBox="0 0 760 360" role="img" aria-label="Distances of the same person across webcam sessions for each matcher"></svg><figcaption>Distances of the same person across <span data-v="webcam.sessions|int">5</span> webcam sessions. The iris code lands where strangers do in the lab; the other two stay low.</figcaption></figure>
-    <div class="note warn"><span class="lbl">A limit</span><p>Only one person has been recorded so far, so the webcam lines are not yet tested against strangers. The app labels its webcam answers “uncalibrated” until a second person is recorded.</p></div>
-
-    <h3 id="w-app">The app</h3>
+<!-- ============================================================ the app -->
+<section class="part" id="app" aria-labelledby="app-h">
+  <div class="wrap center">
+    <h2 id="app-h" class="part-h">The app</h2>
     <div class="app">
       <ul class="app-tabs" id="app-list" aria-label="App screens"></ul>
       <figure class="app-screen"><div id="app-screen"></div><figcaption id="app-cap"></figcaption></figure>
@@ -397,11 +399,8 @@
 
 <!-- ============================================================ glossary -->
 <section class="part" id="glossary" aria-labelledby="glo-h">
-  <div class="opener"><div class="wrap">
-    <div><h2 id="glo-h">Glossary</h2>
-    <p class="lead">Every technical word on this page, from zero.</p></div>
-  </div></div>
-  <div class="wrap body">
+  <div class="wrap center">
+    <h2 id="glo-h" class="part-h">Glossary</h2>
     <dl class="glossary">
       <dt>Iris</dt><dd>The coloured ring of the eye around the black pupil. Its pattern of fibres is different in every eye.</dd>
       <dt>Pupil</dt><dd>The black hole in the middle of the iris. It widens in the dark and narrows in bright light.</dd>
@@ -427,7 +426,7 @@
 
 <footer class="foot" aria-labelledby="foot-h">
   <div class="wrap">
-    <nav aria-label="On this page"><a href="#idea">The idea</a><a href="#walk">Walkthrough</a><a href="#methods">Methods</a><a href="#results">Results</a><a href="#openset">Nobody</a><a href="#webcam">Webcam</a><a href="#glossary">Glossary</a><a href="#top">Back to the top</a></nav>
+    <nav aria-label="On this page"><a href="#idea">The idea</a><a href="#walk">Walkthrough</a><a href="#methods">Methods</a><a href="#results">Results</a><a href="#webcam">Webcam</a><a href="#try">Try it</a><a href="#app">The app</a><a href="#glossary">Glossary</a><a href="#top">Back to the top</a></nav>
     <p class="credits">Every pipeline picture and app screenshot is made from <a href="https://commons.wikimedia.org/wiki/File:Woman_redhead_natural_portrait_1.jpg">“Woman redhead natural portrait 1”</a> by dusdin on Flickr, cropped by Gridge, <a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a>, via Wikimedia Commons. Close-up eye: <a href="https://www.rawpixel.com/image/5925178/photo-image-public-domain-eye-free">“Free green eye photo”</a>, <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>, via rawpixel. CASIA-Iris-Interval images are not shown: its licence does not allow it. Numbers come from the project's result files, built on <span data-v="built|text"></span>. Type: League Spartan and Figtree (SIL Open Font License).</p>
     <h2 id="foot-h" class="name">Iris recognition</h2>
   </div>
