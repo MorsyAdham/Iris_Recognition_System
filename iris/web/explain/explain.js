@@ -464,7 +464,8 @@
     function frame() { ticking = false; render(progress() * N * 0.9999); }
     function request() { if (!ticking) { ticking = true; requestAnimationFrame(frame); } }
     addEventListener("scroll", request, { passive: true });
-    addEventListener("resize", function () { size(); request(); });
+    var lastW = innerWidth;   // a phone's address bar resizes the height mid-scroll: only a new width re-measures
+    addEventListener("resize", function () { if (innerWidth !== lastW) { lastW = innerWidth; size(); } request(); });
     strip.addEventListener("load", request);
     frame();
   })();
