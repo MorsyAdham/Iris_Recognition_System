@@ -53,3 +53,17 @@ Completed steps, newest last. Each entry records the date and how it was verifie
 - Published on GitHub Pages (https://morsyadham.github.io/Iris_Recognition_System/) by `.github/workflows/pages.yml`, and linked at the top of the README. The "Open the app" link shows only when the local app serves the page.
 - No team faces and no CASIA images: the pictures come from a CC BY 2.0 stock portrait and a CC0 close-up eye, credited on the page.
 - **Verified:** design inspector (`inspect.mjs`) at 1440, 768 and 390: 0 FAIL, 1 WARN (no video: no openly licensed eye clip fits; the moving picture is the slowly turning hero iris). The lower half of the page, past the inspector's 12 screens, was inspected separately: no FAIL apart from the missing title that cutting off the top causes. Every chart is drawn from `data.js`, which the build fills from the result files (the vote chart from a recorded session's `analysis.json`); `tests/test_explain.py` checks that every referenced file exists and that the build works with no results folder. Opened from `file://` in headless Chrome: numbers and charts render. `pytest -q` passes 69 of 69. The "reader with no programming background" check is by design (a plain-language line under every technical term) and still needs a human reader.
+
+## S12. How it works page as a scroll story (2026-12-14)
+- `iris/web/explain/`, the How it works page (also on GitHub Pages), was rebuilt after the user's own study-guide site:
+  - a split hero and a contents list;
+  - five pinned scenes (the idea, one photo through every step, why these methods, how well it works with "nobody", the webcam problem), where the picture and words change beat by beat on scroll;
+  - a spotlight window and a bobbing label that point where to look;
+  - then the threshold to drag, the app screens and the glossary.
+- Data-driven from `data.js`, local fonts, credited stock pictures only, works from the file and offline, plain-list fallback without script or with reduced motion.
+- **Verified:**
+  - The user approved the look.
+  - Design inspector: 0 FAIL at 1440/768/390.
+  - Scene checker: all five scenes run on desktop, phone and reduced motion.
+  - The page opens from the file, from `/explain/` and from GitHub Pages (deploy succeeded).
+  - `pytest -q`: 77 passed.

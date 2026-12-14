@@ -271,7 +271,7 @@ Each entry uses the same fields:
 - Still open: identification of an upload-registered user from the live camera, with a real person.
 
 
-## S12 (in progress). How it works page as a scroll story
+## S12. How it works page as a scroll story
 - **Wrong:**
   - The first rebuild (dark cinematic scenes, round crops) did not read as a guide.
   - The second (a study guide with one walkthrough) was still a long page read by scrolling up and down. Its columns were off-centre, and its chart boxes did not match their neighbours' heights.
