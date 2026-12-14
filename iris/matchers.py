@@ -96,7 +96,7 @@ class IrisMatcher(Matcher):
 class EyeRegionMatcher(Matcher):
     name, title = "eye", "Eye region"
     version = "1-lbp-hog-masked"
-    default_threshold = 0.25
+    default_threshold = 0.13   # EER point on webcam sessions of two people (EER 35%: shown, not deciding)
     threshold_range = (0.01, 0.60)
     chart_range = (0.0, 0.5)
 
@@ -120,7 +120,7 @@ def _fetch(url: str, path: Path) -> Path:
 class FaceMatcher(Matcher):
     name, title = "face", "Face (SFace)"
     version = "1-sface-2021dec"
-    default_threshold = 0.60
+    default_threshold = 0.68   # fitted on webcam sessions of two people (folds 0.66 / 0.70, EER 2.4%)
     threshold_range = (0.05, 0.95)
     chart_range = (0.0, 1.0)
     MIN_SCORE = 0.6

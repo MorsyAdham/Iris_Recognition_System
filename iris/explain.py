@@ -114,7 +114,7 @@ def webcam() -> dict | None:
     for name, m in rep["matchers"].items():
         used = [v.split("/") for v in m["usable_frames"].values()]
         out["matchers"][name] = {
-            "genuine": m["genuine"], "impostor": m["impostor"],
+            "genuine": m["genuine"], "impostor": m["impostor"], "eer": m.get("eer"), "dprime": m.get("dprime"),
             "usable": sum(int(a) for a, _ in used), "frames": sum(int(b) for _, b in used),
             "genuine_counts": _hist(m["distances"]["genuine"], edges),
             "impostor_counts": _hist(m["distances"]["impostor"], edges) if m["distances"]["impostor"] else [],

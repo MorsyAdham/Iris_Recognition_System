@@ -19,6 +19,7 @@ Run every command from the repo root with `.venv\Scripts\python`.
 ---
 
 **Order (user, 2026-12-13):** S7a, S7 and S8 each need a second person in front of the camera (impostor scores, an unregistered person). They wait until one can be recorded; S10 was done first.
+**2026-12-14:** a session of a second person had been recorded, so S7a was done ahead of S11 (the user left the choice to the assistant): its calibration was what S11's "Not registered" check was waiting for.
 
 ## S11. Upload mode and more registration shots (user, 2026-12-13)
 **Goal:** register and identify people from uploaded images, not only the live camera.
@@ -30,21 +31,9 @@ Run every command from the repo root with `.venv\Scripts\python`.
 
 - Several people at once (user, 2026-12-13), live and in uploads: each face gets its own box, label and vote. A click on a face chooses the one the panels follow and the one registered. A group photo or video gives one result per person.
 
-**Status (2026-12-13):** built and tested; the file checks pass with the face matcher (see CHANGES.md). Open: the live-camera check of an upload-registered user, and the eye-region matcher's false accept of a stranger at its uncalibrated 0.25.
+**Status (2026-12-13):** built and tested; the file checks pass with the face matcher (see CHANGES.md). Open: the live-camera check of an upload-registered user, and two real people in view at once. The eye-region false accept is fixed by S7a's calibration (the face matcher now decides, at 0.68).
 
 **Accept:** two people in view are identified at the same time (live and in an uploaded group photo); a person registered from uploaded photos, and one registered from an uploaded video, are each identified from a different uploaded photo, from a different video and from the live camera. An uploaded photo of an unregistered person gives Not registered. The shot count from Settings is used by live and upload registration. Tests cover the upload endpoints without a camera.
-
-## S7a. Webcam matchers + analysis page (inserted before S7's live check)
-**Why:** the live test of S7 failed. On webcam iris crops the same eye scores 0.46 across sessions and the left eye against the right also 0.46 (d' about 0, with or without frame stacking, denoising or sharpening): at a ~14 px iris radius in visible light the iris code carries no identity. Only the laptop camera is available. Decision (user, 2026-12-12): add two matchers and compare all three.
-- **Matchers**, pluggable, each scoring every frame against every enrolled user:
-  1. iris code (existing);
-  2. eye region (periocular), classical: aligned crop from the eye corners, uniform LBP grid histograms and HOG; mask the eye opening; fuse both eyes;
-  3. face embedding: OpenCV's face recognizer (SFace) with its face detector; the model is downloaded on first run into `models/` (gitignored), like the landmark model.
-- **Enrollment stores raw material** (face crop + landmarks per shot), so every matcher can be recomputed for existing users.
-- **Analysis page** in the app: record a session through the running camera (same format as `iris.record`), process it in a background job, and show for that session: sample eye shots with their processing (crop, segmentation, strip; aligned eye region), the per-matcher distance distribution against each enrolled user, a per-frame decision timeline, the share of frames assigned to each user, and the final vote. "Enroll from this session" turns a recording into a user. Results are saved as JSON next to the session.
-- Fit thresholds on one session, report on another. Decisions are labelled "uncalibrated" until a second person has been recorded.
-
-**Accept:** a measured cross-session result on two people (the user in two sessions, a second person) for each matcher: genuine and impostor distributions, EER and the false-accept rate at the chosen threshold, recorded in `CHANGES.md`; the live app identifies the user and reports the second person as not registered.
 
 ## S7. Local UI (the second priority)
 **Goal:** a polished local app that runs from one command.

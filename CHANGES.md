@@ -160,7 +160,7 @@ Each entry uses the same fields:
 - **Result:** the app works end to end, and registration and the users list work. The live check found that the user is never recognised: the iris code is at chance level on this webcam (see S7a). S7 stays open until S7a gives the app a working matcher.
 
 
-## S7a (in progress). Webcam matchers and session analysis
+## S7a. Webcam matchers and session analysis
 - **Wrong:** [1] (no working recognition, now on the live side) and [4] (features without identity): on webcam crops the iris code is at chance level. The same eye across sessions and the left eye against the right both score about 0.46 (d' ≈ 0). The app had one matcher, so it could never recognise anyone. Registration kept only iris templates, so no other method could be tried on enrolled people.
 - **Fix:** three pluggable matchers (iris code, eye region, face embedding) and an Analysis page that records a session and scores it with all three.
 - **How:**
@@ -176,6 +176,34 @@ Each entry uses the same fields:
 - **Where:** `iris/matchers.py`, `iris/periocular.py`, `iris/session.py`, `iris/database.py`, `iris/camera.py`, `iris/record.py`, `iris/app.py`, `iris/web/`, `tests/test_matchers.py`, `tests/test_app.py`, `README.md`.
 - **Why:** only the laptop's RGB camera is available, and it cannot resolve iris texture. The eye region and face are resolved, so they can carry identity at this distance. The iris matcher stays, so all three can be compared on the same frames and the report can say which one works and by how much.
 - **Result so far:** within one session of the user (first half enrolled, second half probed): eye region distance 0.089 ± 0.017, face 0.101 ± 0.059, iris 0.414 ± 0.019 (37 of 84 frames usable). Across three sessions of the user (`python -m iris.session --evaluate`; each session enrolled as a 10-frame gallery and probed by the other two): eye region 0.100 ± 0.021 (max 0.211, 738 scores, all frames usable), face 0.154 ± 0.065 (max 0.463, 738), iris 0.417 ± 0.019 (max 0.465, 320; 160 of 369 frames usable). There are still no impostor scores, so EER and false-accept rate wait for a session of a second person.
+- **Calibration** (2026-12-14, after a session of a second person was recorded):
+  - Wrong:
+    - The live decider defaulted to the iris code, which is at chance level on a webcam.
+    - The eye region's 0.25 and the face's 0.60 were guesses.
+    - The S11 check showed the eye region accepting a stranger.
+  - Fix:
+    - The face matcher decides by default, at 0.68 (`Settings.matcher`, `FaceMatcher.default_threshold`).
+    - The eye region's default is its EER point, 0.13. It is shown but does not decide.
+    - The How it works page draws the second person's distances in red and states each matcher's EER.
+  - How: `python -m iris.session --evaluate --out results/eval/webcam.json` on 7 sessions (the user in 6, a second person in 1). Each session is enrolled as a 10-frame gallery and probed by the others. The threshold is fitted on one fold and tested on the other.
+  - Where: `iris/matchers.py`, `iris/app.py`, `iris/explain.py`, `iris/web/explain/` (`index.html`, `explain.js`, `data.js`), `tests/test_app.py`, `README.md`.
+  - Why: a threshold needs impostor scores. With them, one matcher clearly separates people and two do not.
+  - Result:
+
+    | Matcher | Genuine | Impostor | EER | d′ | At the chosen threshold |
+    |---|---|---|---|---|---|
+    | iris | 0.426 ± 0.023 (n 1,050) | 0.422 ± 0.021 (n 588) | 52.6% | 0.14 | 0.40: FAR 12.8%, FRR 87.1% |
+    | eye region | 0.124 ± 0.023 (n 2,705) | 0.144 ± 0.026 (n 1,021) | 35.0% | 0.83 | 0.13: FAR 29.7%, FRR 39.5% (the old 0.25: FAR 99.1%) |
+    | face | 0.276 ± 0.144 (n 2,705) | 0.817 ± 0.077 (n 1,021) | 2.4% | 4.68 | 0.68: FAR 1.6%, FRR 2.8% |
+
+    - Face, held-out folds: fitted at 0.703, FAR 3.3% (n 240) and FRR 1.4% (n 1,383); fitted at 0.660, FAR 1.2% (n 781) and FRR 4.0% (n 1,322).
+    - These FARs are preliminary: the impostor side is one person in one session (80 frames).
+    - Live check through the app, on a temporary database holding only the user (enrolled from session 2026-12-12 20:06), with sessions played as the camera (`DemoSource`):
+      - two other sessions of the user: A in 93 of 93 and 96 of 96 results;
+      - the second person: Not registered in 96 of 96.
+    - The thresholds now count as calibrated: two people are recorded, so the "uncalibrated" label is gone.
+    - The local `db/settings.json` was switched to face / 0.68.
+    - `pytest -q` passes 78 of 78. A new test covers the defaults; the app tests pin the iris matcher, which their fake pipeline produces.
 
 ## S10. Project explainer page
 - **Wrong:** no `IMPROVEMENT_PLAN.md` §2 defect; this is new work. The project could only be understood by reading the code and this log. There was nothing a person without a programming background could read, and nothing to present from.

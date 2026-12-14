@@ -117,7 +117,7 @@ Options: `--camera N`, `--port P`, `--no-browser`, `--demo FILE` (play a photo o
 - **Users**: the registered people with their face thumbnail, iris shots per eye and face shots. Delete asks for confirmation in the row.
 - **Analysis**: record a session through the running camera (a name label and 5–120 s). The report opens with one sentence ("Face and eye region say this is Adham. Iris code says not registered.") and one row per matcher: its answer, the share of frames agreeing, and the closest person's distance against the limit. Each row unfolds to the distance to every registered person and the answer frame by frame. Below, one frame shows what each matcher looked at. "Register as this name" registers the recorded person.
 - **How it works**: the project explained for readers with no programming background (`iris/web/explain/`, at `/explain/`). It also opens straight from `iris/web/explain/index.html`, offline.
-- **Settings**: the camera index (auto-detect by default), the live matcher and its threshold, and the shots a registration keeps (iris shots per eye, 3–20, default 5; face shots, 3–40, default 10), saved in `db/settings.json`.
+- **Settings**: the camera index (auto-detect by default), the live matcher and its threshold (default: face at 0.68), and the shots a registration keeps (iris shots per eye, 3–20, default 5; face shots, 3–40, default 10), saved in `db/settings.json`.
 
 One worker thread owns the camera, the face tracker and the vote. The web page polls `/api/state` four times a second and streams `/video.mjpg`. The server listens on 127.0.0.1 only, and enrolled templates stay in `db/` (gitignored).
 
@@ -142,6 +142,16 @@ At webcam resolution the iris code carries almost no identity (a ~14 px iris rad
 | `iris` | the masked iris code from the CASIA pipeline, seeded by the landmarks | Hamming, ±8 code columns |
 | `eye` | each eye region aligned on its corners, the eye opening masked; uniform-LBP grid histograms + HOG (`iris/periocular.py`) | 1 − cosine, both eyes averaged |
 | `face` | OpenCV SFace embedding of the face aligned by the YuNet detector; both ONNX models (39 MB, from the OpenCV Zoo) are downloaded into `models/` on first use | 1 − cosine |
+
+Calibration (`python -m iris.session --evaluate`, 7 sessions: the user in 6, a second person in 1; each session enrolled as a 10-frame gallery and probed by the others):
+
+| Matcher | Genuine mean | Impostor mean | EER | d′ | Threshold | FAR / FRR at it |
+|---|---|---|---|---|---|---|
+| `iris` | 0.426 | 0.422 | 52.6% | 0.14 | 0.40 (CASIA) | 12.8% / 87.1% |
+| `eye` | 0.124 | 0.144 | 35.0% | 0.83 | 0.13 (EER point) | 29.7% / 39.5% |
+| `face` | 0.276 | 0.817 | **2.4%** | 4.68 | **0.68** (fitted per fold: 0.66, 0.70) | 1.6% / 2.8% |
+
+Only the face matcher separates two people, so it decides by default; the other two are shown beside it. The impostor side is one person in one session (1,021 scores), so the false-accept rate is a first measurement.
 
 Registration keeps 10 raw shots per person (face crop + landmarks in `db/users/<id>/raw/`), so every matcher can be recomputed. Users registered before raw shots were kept only work with the iris matcher.
 

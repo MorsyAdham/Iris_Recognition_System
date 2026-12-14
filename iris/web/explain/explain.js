@@ -256,11 +256,14 @@
       var m = w.matchers[r[0]];
       if (!m) return;
       var base = T + rowH * (i + 1) - 10, p = stepsFromHist(e, m.genuine_counts), top = Math.max.apply(null, p.ys) * 1.05;
-      var y = scale(0, top, base, base - rowH + 26);
       el("rect", { x: L, y: base - 1, width: W - R - L, height: 2, fill: K.fill }, svg);
-      el("path", { d: areaPath(p.xs, p.ys, x, y, base), fill: C.same }, svg);
+      var q = m.impostor_counts && m.impostor_counts.length ? stepsFromHist(e, m.impostor_counts) : null;
+      if (q) top = Math.max(top, Math.max.apply(null, q.ys) * 1.05);
+      var y = scale(0, top, base, base - rowH + 26);
+      if (q) el("path", { d: areaPath(q.xs, q.ys, x, y, base), fill: C.diff, "fill-opacity": 0.75 }, svg);
+      el("path", { d: areaPath(p.xs, p.ys, x, y, base), fill: C.same, "fill-opacity": q ? 0.85 : 1 }, svg);
       el("text", { x: 0, y: base - rowH / 2 + 10, class: "lab" }, svg, r[1]);
-      el("text", { x: 0, y: base - rowH / 2 + 30 }, svg, "mean " + m.genuine.mean.toFixed(2));
+      el("text", { x: 0, y: base - rowH / 2 + 30 }, svg, m.eer != null ? "EER " + (m.eer * 100).toFixed(1) + "%" : "mean " + m.genuine.mean.toFixed(2));
       if (r[0] === "iris" && D.casia) {
         [[D.casia.metrics.genuine_mean, "lab: same iris"], [D.casia.metrics.impostor_mean, "lab: strangers"]].forEach(function (q, j) {
           el("rect", { x: x(q[0]) - 6, y: base - rowH + 28, width: 12, height: 12, fill: C.onNight2 }, svg);

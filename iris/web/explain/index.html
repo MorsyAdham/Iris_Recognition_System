@@ -353,9 +353,9 @@
     <li data-short="Sizes" data-spot="10,32,16,36" data-tag="webcam: about 17 px"><div><h3>Real webcam frames</h3>
       <p>Lab photos: a median iris radius of <span data-v="casia.segmentation.iris_r_median|px0">107 px</span>. Real webcam frames: <span data-v="webcam.iris_r_median|px0">17 px</span>, six times smaller.</p></div></li>
     <li data-short="Matchers" data-spot="2,28,96,15" data-tag="iris code: no better than strangers"><div><h3>Three matchers</h3>
-      <p>So the app scores every face three ways: the <b>iris code</b>, the <b>eye region</b> (skin, lids and brows, by their texture) and the <b>face</b> (a ready-made recogniser). Across <span data-v="webcam.sessions|int">5</span> sessions only the last two stay low for the same person.</p></div></li>
-    <li data-short="A limit" data-spot="28,20,46,14" data-tag="labelled “uncalibrated”"><div><h3>Not finished yet</h3>
-      <p>Only one person has been recorded, so the webcam lines are not yet tested against strangers. Until a second person is recorded, the app labels its webcam answers <b>uncalibrated</b>.</p></div></li>
+      <p>So the app scores every face three ways: the <b>iris code</b>, the <b>eye region</b> (skin, lids and brows, by their texture) and the <b>face</b> (a ready-made recogniser). Green: the same person across <span data-v="webcam.sessions|int">7</span> sessions. Red: a second person. Only the face keeps the two apart.</p></div></li>
+    <li data-short="The face decides" data-spot="2,62,96,15" data-tag="face: EER 2.4%"><div><h3>The face decides</h3>
+      <p>With a second person recorded, the face mixes the two people up <span data-v="webcam.matchers.face.eer|pct1">2.4%</span> of the time. The eye region does so <span data-v="webcam.matchers.eye.eer|pct1">35%</span> of the time and the iris code about half the time. So the face makes the decision, and the other two are shown beside it. The second person is a single recording, so these numbers are a first measurement.</p></div></li>
   </ol>
 </section>
 

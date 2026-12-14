@@ -99,7 +99,7 @@ def confidence(distance: float, matcher: str = "iris", threshold: float | None =
 class Settings:
     camera: int | None = None          # None = auto-detect
     threshold: float = DEFAULT_THRESHOLD   # iris code threshold
-    matcher: str = "iris"              # the matcher that decides live
+    matcher: str = "face"              # the matcher that decides live (the only one that separates people on a webcam)
     thresholds: dict = field(default_factory=dict)   # thresholds of the other matchers
     enroll_shots: int = ENROLL_TARGET  # iris shots per eye a registration takes (live and upload)
     raw_shots: int = RAW_TARGET        # raw face shots a registration takes
@@ -120,7 +120,7 @@ class Settings:
                 data = json.loads(path.read_text(encoding="utf-8"))
                 s = cls(**{k: v for k, v in data.items() if k in ("camera", "threshold", "matcher", "thresholds", "enroll_shots", "raw_shots")})
                 if s.matcher not in M.NAMES:
-                    s.matcher = "iris"
+                    s.matcher = "face"
                 s.enroll_shots = int(np.clip(s.enroll_shots, *ENROLL_RANGE))
                 s.raw_shots = int(np.clip(s.raw_shots, *RAW_RANGE))
                 return s

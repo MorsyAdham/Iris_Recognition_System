@@ -67,3 +67,19 @@ Completed steps, newest last. Each entry records the date and how it was verifie
   - Scene checker: all five scenes run on desktop, phone and reduced motion.
   - The page opens from the file, from `/explain/` and from GitHub Pages (deploy succeeded).
   - `pytest -q`: 77 passed.
+
+## S7a. Webcam matchers + analysis page (2026-12-14)
+- Three pluggable matchers (iris code, eye region LBP+HOG, face SFace), raw shots kept at registration, and an Analysis page that records, analyses and enrolls from a session (built 2026-12-12/13, see CHANGES.md).
+- Calibrated on 7 recorded sessions, the user in 6 and a second person in 1 (`python -m iris.session --evaluate`, report in `results/eval/webcam.json`). The face matcher is the default decider at 0.68, and the eye threshold is its EER point, 0.13.
+- **Verified:**
+  - Cross-session, per matcher:
+    - iris: EER 52.6%, d′ 0.14.
+    - eye region: EER 35.0%, d′ 0.83. The old 0.25 let in 99.1% of impostor scores.
+    - face: EER 2.4%, d′ 4.68. At 0.68 it gives FAR 1.6% (16 of 1,021) and FRR 2.8% (75 of 2,705). The held-out folds give FAR 3.3% and 1.2%, FRR 1.4% and 4.0%.
+  - Live check through the app (`Engine` with a recorded session played as the camera, `--demo`), on a temporary database holding only the user, enrolled from one session:
+    - two other sessions of the user: identified in every result (93 of 93, 96 of 96);
+    - the second person's session: Not registered in every result (96 of 96).
+  - `pytest -q` passes 78 of 78.
+  - Caveats:
+    - The impostor side is one person in one session.
+    - The live check replays recorded webcam frames; it was not a person sitting at the camera.

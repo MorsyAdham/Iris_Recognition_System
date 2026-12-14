@@ -92,6 +92,9 @@ def setup(tmp_path):
         pipe["p"] = FakePipeline(db)
         return pipe["p"]
 
+    # the fake pipeline produces iris captures, so these tests decide by the iris code (the app's default is face)
+    (tmp_path / "db").mkdir()
+    (tmp_path / "db" / "settings.json").write_text('{"matcher": "iris"}', encoding="utf-8")
     engine = Engine(tmp_path / "db", camera=0, open_source=FakeSource, make_pipeline=make)
     engine.live_matchers = ("iris", "eye")      # the face matcher would download its models
     engine.source = FakeSource(0)
@@ -200,6 +203,13 @@ def test_delete_user(setup):
     assert client.delete(f"/api/users/{uid}").status_code == 200
     assert client.delete(f"/api/users/{uid}").status_code == 404
     assert client.get("/api/users").json() == []
+
+
+def test_default_settings_decide_by_the_face(tmp_path):
+    # calibrated on webcam sessions of two people: only the face matcher separates them
+    engine = Engine(tmp_path / "fresh", open_source=FakeSource, make_pipeline=lambda db: None)
+    assert engine.settings.matcher == "face" and engine.settings.active_threshold == 0.68
+    assert engine.settings.threshold_for("eye") == 0.13
 
 
 def test_settings_validate_and_persist(setup, tmp_path):
