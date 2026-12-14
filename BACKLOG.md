@@ -21,7 +21,7 @@ Run every command from the repo root with `.venv\Scripts\python`.
 **Order (user, 2026-12-13):** S7a, S7 and S8 each need a second person in front of the camera (impostor scores, an unregistered person). They wait until one can be recorded; S10 was done first.
 
 ## S12. How it works page as a walk-through presentation (user, 2026-12-14)
-**Status (2026-12-14):** dark cinematic version built and checked; waiting for the user to approve the look.
+**Status (2026-12-14):** the dark cinematic version was rejected; rebuilt as a study guide after the user's reference site, with one pinned walkthrough that morphs on scroll. Waiting for the user to approve the look.
 **Goal:** the explainer (`iris/web/explain/`, also on GitHub Pages) feels like a modern presentation: full-screen sections that transform smoothly as you scroll, pinned visuals, and the pipeline shown step by step on one real frame.
 - Keep everything data-driven from `data.js` (built by `python -m iris.explain`), working offline from the file, local OFL fonts, credited stock pictures only (no real people, no CASIA images).
 - Load `design-taste-frontend` for the page; scroll scenes with a reduced-motion fallback.
