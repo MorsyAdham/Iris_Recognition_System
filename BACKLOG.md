@@ -20,6 +20,14 @@ Run every command from the repo root with `.venv\Scripts\python`.
 
 **Order (user, 2026-12-13):** S7a, S7 and S8 each need a second person in front of the camera (impostor scores, an unregistered person). They wait until one can be recorded; S10 was done first.
 
+## S12. How it works page as a walk-through presentation (user, 2026-12-14)
+**Status (2026-12-14):** dark cinematic version built and checked; waiting for the user to approve the look.
+**Goal:** the explainer (`iris/web/explain/`, also on GitHub Pages) feels like a modern presentation: full-screen sections that transform smoothly as you scroll, pinned visuals, and the pipeline shown step by step on one real frame.
+- Keep everything data-driven from `data.js` (built by `python -m iris.explain`), working offline from the file, local OFL fonts, credited stock pictures only (no real people, no CASIA images).
+- Load `design-taste-frontend` for the page; scroll scenes with a reduced-motion fallback.
+
+**Accept:** the design inspector shows 0 FAIL at 1440, 768 and 390 px, the scene checker passes on desktop, phone and reduced motion, the page opens from the file and from `/explain/`, and `pytest -q` passes.
+
 ## S11. Upload mode and more registration shots (user, 2026-12-13)
 **Goal:** register and identify people from uploaded images, not only the live camera.
 - On the Live page, a switch between **Live** (camera) and **Upload** (static images).

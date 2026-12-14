@@ -3,8 +3,9 @@
   "use strict";
   var D = window.EXPLAIN || {};
   var NS = "http://www.w3.org/2000/svg";
-  var C = { ink: "#0a0a0a", muted: "#5c5c5c", same: "#1f6b3a", diff: "#c2384f", mint: "#c3edce", pink: "#f8c7c9",
-            bg: "#f8f8f8", surface: "#eeeeee", grey: "#8a8a8a", deep: "#0f2417", deepInk: "#eaf7ee" };
+  var C = { ink: "#f5f5f7", muted: "#a1a1a6", same: "#4ade80", diff: "#ff7a6b", mint: "#1f4a2e", pink: "#5c2a24",
+            bg: "#000000", surface: "#2c2c2e", grey: "#8e8e93", deep: "#0a0a0a", deepInk: "#636366" };
+  var reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function get(path) {
     return path.split(".").reduce(function (o, k) { return o == null ? undefined : o[k]; }, D);
@@ -64,20 +65,18 @@
     values.forEach(function (v) { el("text", { x: x(v), y: y0 + 22, "text-anchor": "middle" }, svg, fmt ? fmt(v) : v); });
   }
 
-  // ------------------------------------------------------------------ pipeline: stage bar
+  // ------------------------------------------------------------------ where the time goes: tiles as tall as their time
   (function stages() {
     var t = get("pictures.timings_ms"), box = document.getElementById("stages");
     if (!t || !box) return;
     var rows = [["Face landmarks", t.landmarks], ["Crop and gate", t.crop_gate], ["Segmentation", t.segment],
                 ["Unwrap", t.unwrap], ["Encode", t.encode], ["Compare with " + t.gallery + " people", t.match]];
-    var total = rows.reduce(function (a, r) { return a + r[1]; }, 0);
-    var min = 0.09, share = rows.map(function (r) { return Math.max(min, r[1] / total); });
-    var s = share.reduce(function (a, b) { return a + b; }, 0);
-    rows.forEach(function (r, i) {
+    var top = Math.max.apply(null, rows.map(function (r) { return r[1]; }));
+    rows.forEach(function (r) {
       var d = document.createElement("div");
-      d.className = "stage";
-      d.style.flexGrow = (share[i] / s * 100).toFixed(2);
-      d.innerHTML = "<b>" + (r[1] < 1 ? r[1].toFixed(1) : r[1].toFixed(r[1] < 10 ? 1 : 0)) + " ms</b><span>" + r[0] + "</span>";
+      d.className = "tt";
+      d.style.setProperty("--h", Math.max(0.2, r[1] / top).toFixed(3));
+      d.innerHTML = "<b>" + (r[1] < 10 ? r[1].toFixed(1) : r[1].toFixed(0)) + " ms</b><span>" + r[0] + "</span>";
       box.appendChild(d);
     });
   })();
@@ -112,7 +111,7 @@
     if (!f || !svg) return;
     var W = 640, H = 220, n = f.real.length;
     var x = scale(0, n - 1, 20, W - 20), y = scale(-1, 1, H - 30, 20);
-    el("rect", { x: 20, y: y(0) - 1, width: W - 40, height: 2, fill: "#cfcfcf" }, svg);
+    el("rect", { x: 20, y: y(0) - 1, width: W - 40, height: 2, fill: "#3a3a3c" }, svg);
     var idx = f.real.map(function (_, i) { return i; });
     el("path", { d: linePath(idx, f.real, x, y), fill: "none", stroke: C.ink, "stroke-width": 4 }, svg);
     el("path", { d: linePath(idx, f.imag, x, y), fill: "none", stroke: C.same, "stroke-width": 4 }, svg);
@@ -126,7 +125,7 @@
     if (!svg || !v) return;
     // real frames from a recorded webcam session: x = failed the gate, N = not registered, A, B = registered users
     var seq = v.frames, W = 640, step = (W - 40) / seq.length;
-    var colour = { N: C.pink, x: "#d6d6d6" }, label = { N: "Not registered", A: "Registered user A", B: "Registered user B" };
+    var colour = { N: C.pink, x: "#3a3a3c" }, label = { N: "Not registered", A: "Registered user A", B: "Registered user B" };
     el("text", { x: 20, y: 22, class: "lab" }, svg, "each frame's answer");
     el("text", { x: 20, y: 132, class: "lab" }, svg, "what the screen shows");
     seq.forEach(function (a, i) {
@@ -148,18 +147,19 @@
     el("text", { x: W - 20, y: 206, "text-anchor": "end" }, svg, v.seconds + " s of a recorded session, " + v.matcher + " matcher; ? = nobody close enough, grey = failed the gate");
   })();
 
-  // ------------------------------------------------------------------ pipeline: index with preview
+  // ------------------------------------------------------------------ pipeline: nine steps on one held stage
+  var stepCount = 0, showStep = function () {};
   (function steps() {
-    var P = D.pictures, G = D.gate || {}, list = document.getElementById("steps"), frame = document.getElementById("frame"),
-        cap = document.getElementById("frame-cap");
-    if (!P || !list) return;
+    var P = D.pictures, G = D.gate || {}, say = document.getElementById("steps-say"), media = document.getElementById("steps-media"),
+        index = document.getElementById("steps-index"), rest = document.getElementById("steps-rest");
+    if (!P || !say) return;
     var eye = P.eyes.L, s = eye.scores;
     var rows = [
-      { name: "Camera", img: P.frame, say: "The webcam sends a full picture many times a second. Here a stock photo plays the camera.",
+      { name: "Camera", img: P.frame, cover: true, say: "The webcam sends a full picture many times a second. Here a stock photo plays the camera.",
         small: P.frame_size.join(" × ") + " pixels", alt: "The stock photo used as the camera picture" },
-      { name: "Face landmarks", img: P.landmarks, say: "A face model puts 478 points on the face; five on each iris give its centre and size.",
+      { name: "Face landmarks", img: P.landmarks, cover: true, say: "A face model puts 478 points on the face; five on each iris give its centre and size.",
         small: "MediaPipe Face Landmarker", alt: "The face with landmark dots and the eye outlines drawn" },
-      { name: "Eye crop", img: eye.crop, say: "A square " + G.crop_scale + " times the iris radius is cut from the full picture and scaled to " + G.crop_size + " px.",
+      { name: "Eye crop", img: eye.crop, say: "A square " + G.crop_scale + " times the iris radius is cut from the picture and scaled to " + G.crop_size + " px.",
         small: "Every eye then arrives at the same size, whatever the distance.", alt: "The left eye, cropped" },
       { name: "Quality gate", img: eye.gray, say: "Is the eye big enough, sharp, open and still? A frame that fails is skipped, never guessed.",
         small: "This eye: iris " + Math.round(s.iris_px) + " px (needs " + G.min_iris_px + "), sharpness " + Math.round(s.sharpness) +
@@ -177,43 +177,54 @@
         " good frames in a row, the name appears. Otherwise: not registered, and an offer to register.",
         small: "The app's result card.", alt: "The app's result card naming the registered person" }
     ];
-    rows.forEach(function (r, i) {
-      var li = document.createElement("li"), b = document.createElement("button");
-      b.type = "button";
-      b.innerHTML = '<span class="name">' + r.name + '</span><span class="say">' + r.say + "<small>" + r.small + "</small></span>";
-      li.appendChild(b);
-      var inline = document.createElement("div");
-      inline.className = "inline";
-      var media;
+    stepCount = rows.length;
+    function picture(r) {
       if (r.chart) {
-        media = document.createElementNS(NS, "svg");
-        media.setAttribute("viewBox", "0 0 640 300");
-        media.setAttribute("class", "chart");
-        shiftChart(media, true);
-        inline.appendChild(media.cloneNode(true));
-      } else {
-        media = new Image();
-        media.src = r.img; media.alt = r.alt; media.loading = "lazy";
-        if (r.wide) media.className = "wide";
-        if (r.pos) { media.style.objectPosition = r.pos; }
-        if (r.zoom) { media.style.transform = "scale(" + r.zoom + ")"; media.style.transformOrigin = r.pos; }
-        var copy = media.cloneNode(true);
-        copy.style.transform = ""; copy.alt = "";
-        inline.appendChild(copy);
+        var svg = document.createElementNS(NS, "svg");
+        svg.setAttribute("viewBox", "0 0 640 300"); svg.setAttribute("class", "chart");
+        svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "Distance against shift for the same eye and the other eye");
+        shiftChart(svg, true);
+        return svg;
       }
-      li.appendChild(inline);
-      list.appendChild(li);
-      frame.appendChild(media);
-      function show() {
-        list.querySelectorAll("li").forEach(function (x, j) { x.classList.toggle("on", j === i); });
-        Array.prototype.forEach.call(frame.children, function (m, j) { m.classList.toggle("on", j === i); });
-        cap.textContent = r.name + ". " + r.small;
-      }
-      b.addEventListener("mouseenter", show);
-      b.addEventListener("focus", show);
-      b.addEventListener("click", show);
-      if (i === 0) show();
+      var m = new Image();
+      m.src = r.img; m.alt = r.alt; m.decoding = "async";
+      if (r.wide) m.className = "wide";
+      if (r.cover) m.className = "cover";
+      return m;
+    }
+    var buttons = [];
+    rows.forEach(function (r, i) {
+      // the held stage: words, picture and an index button per step
+      var d = document.createElement("div");
+      d.className = "say";
+      d.innerHTML = "<h3>" + r.name + "</h3><p>" + r.say + "<small>" + r.small + "</small></p>";
+      say.appendChild(d);
+      media.appendChild(picture(r));
+      var li = document.createElement("li"), b = document.createElement("button");
+      b.type = "button"; b.textContent = r.name; b.setAttribute("aria-label", "Step " + (i + 1) + " of " + rows.length + ": " + r.name);
+      b.addEventListener("click", function () { jumpTo(i); });
+      li.appendChild(b); index.appendChild(li); buttons.push(b);
+      // the finished composition (reduced motion, phones that rest)
+      var row = document.createElement("li");
+      row.innerHTML = "<div><h3>" + r.name + "</h3><p>" + r.say + "<small>" + r.small + "</small></p></div>";
+      row.appendChild(picture(r));
+      rest.appendChild(row);
     });
+    var current = -1;
+    showStep = function (k, frac) {
+      k = Math.max(0, Math.min(rows.length - 1, k));
+      buttons.forEach(function (b, j) { b.style.setProperty("--fill", j < k ? 1 : j === k ? frac : 0); });
+      if (k === current) return;
+      current = k;
+      [say.children, media.children, index.children].forEach(function (list) {
+        Array.prototype.forEach.call(list, function (n, j) { n.classList.toggle("on", j === k); });
+      });
+    };
+    function jumpTo(i) {
+      var sec = document.getElementById("pipeline"), span = sec.offsetHeight - innerHeight;
+      window.scrollTo({ top: sec.offsetTop + span * (i + 0.5) / rows.length, behavior: reduced ? "auto" : "smooth" });
+    }
+    showStep(0, 0);
   })();
 
   // ------------------------------------------------------------------ results: threshold on the CASIA histogram (the live thing)
@@ -305,7 +316,7 @@
       if (!m) return;
       var base = T + rowH * (i + 1) - 10, p = stepsFromHist(e, m.genuine_counts), top = Math.max.apply(null, p.ys) * 1.05;
       var y = scale(0, top, base, base - rowH + 26);
-      el("rect", { x: L, y: base - 1, width: W - R - L, height: 2, fill: "#d4d4d4" }, svg);
+      el("rect", { x: L, y: base - 1, width: W - R - L, height: 2, fill: "#3a3a3c" }, svg);
       el("path", { d: areaPath(p.xs, p.ys, x, y, base), fill: C.same }, svg);
       el("text", { x: 0, y: base - rowH / 2 + 10, class: "lab" }, svg, r[1]);
       el("text", { x: 0, y: base - rowH / 2 + 30 }, svg, "mean " + m.genuine.mean.toFixed(2));
@@ -333,7 +344,7 @@
     link(110, 50, 110, 104); link(110, 150, 110, 204); link(200, 227, 300, 227); link(410, 250, 410, 274);
     pill(10, 6, 200, 44, C.mint, "Browser page", null);
     pill(10, 104, 200, 46, C.pink, "Web server", "FastAPI + uvicorn");
-    pill(10, 204, 200, 46, C.bg, "Camera worker", "one thread");
+    pill(10, 204, 200, 46, C.surface, "Camera worker", "one thread");
     pill(300, 204, 210, 46, C.mint, "Pipeline", "MediaPipe, OpenCV, NumPy");
     pill(300, 274, 210, 46, C.pink, "db folder", "users, shots, settings");
     el("text", { x: 230, y: 84, style: "fill:" + C.deepInk + ";font-weight:400" }, svg, "video stream and state, 4 times a second");
@@ -407,9 +418,62 @@
     show(0);
   })();
 
+  // ------------------------------------------------------------------ the held scenes, driven by native scroll
+  var scenes = Array.prototype.slice.call(document.querySelectorAll("[data-scene]"));
+  var root = document.documentElement, bar = document.querySelector(".progress");
+  if (!reduced) root.classList.add("live");
+  scenes.forEach(function (sec) { sec.classList.add(reduced ? "is-rest" : "is-live"); });
+  function clamp(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+  var drive = {
+    eye: function (sec, p) {
+      sec.style.setProperty("--p", p.toFixed(4));
+      var lines = sec.querySelectorAll(".stair > span"), k = Math.min(lines.length - 1, Math.floor(p * 1.15 * lines.length));
+      Array.prototype.forEach.call(lines, function (l, i) { l.classList.toggle("on", i === k); l.classList.toggle("past", i < k); });
+    },
+    steps: function (sec, p) {
+      var x = p * stepCount * 0.999;
+      showStep(Math.floor(x), x - Math.floor(x));
+    },
+    unroll: function (sec, p) {
+      var a = clamp((p - 0.1) / 0.4), b = clamp((p - 0.55) / 0.35);
+      sec.style.setProperty("--a", ease(a).toFixed(4));
+      sec.style.setProperty("--b", ease(b).toFixed(4));
+      var beat = p < 0.3 ? 0 : p < 0.62 ? 1 : 2;
+      Array.prototype.forEach.call(sec.querySelectorAll(".unroll-beats li"), function (l, i) { l.classList.toggle("on", i === beat); });
+    }
+  };
+  function ease(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+  // each scene follows the scroll with a little weight: its progress eases toward where the page is
+  var hero = document.querySelector(".hero"), smooth = new Map(), ticking = false;
+  function frame() {
+    ticking = false;
+    var vh = innerHeight, live = root.classList.contains("live"), again = false;
+    scenes.forEach(function (sec) {
+      var r = sec.getBoundingClientRect(), span = r.height - vh;
+      var target = live && span > 0 ? clamp(-r.top / span) : 1;
+      var cur = smooth.has(sec) ? smooth.get(sec) : target;
+      cur += (target - cur) * 0.14;
+      if (Math.abs(target - cur) < 0.0005) cur = target; else again = true;
+      smooth.set(sec, cur);
+      if (r.bottom < -vh || r.top > 2 * vh) return;
+      (drive[sec.getAttribute("data-scene")] || function () {})(sec, cur);
+    });
+    if (hero && live) {
+      var h = clamp(scrollY / (hero.offsetHeight || 1));
+      hero.style.setProperty("--h", h.toFixed(4));
+    }
+    if (bar) bar.style.setProperty("--read", clamp(scrollY / (document.documentElement.scrollHeight - vh)).toFixed(4));
+    if (again) request();
+  }
+  function request() { if (!ticking) { ticking = true; requestAnimationFrame(frame); } }
+  addEventListener("scroll", request, { passive: true });
+  addEventListener("resize", request);
+  frame();
+  requestAnimationFrame(function () { root.classList.add("ready"); });
+
   // ------------------------------------------------------------------ entrances
   var items = document.querySelectorAll(".rise");
-  if ("IntersectionObserver" in window && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  if ("IntersectionObserver" in window && !reduced) {
     var io = new IntersectionObserver(function (entries) {
       entries.forEach(function (en) {
         if (!en.isIntersecting) return;
@@ -418,7 +482,7 @@
         en.target.classList.add("in");
         io.unobserve(en.target);
       });
-    }, { rootMargin: "0px 0px -8% 0px" });
+    }, { rootMargin: "0px 0px -10% 0px" });
     items.forEach(function (n) { io.observe(n); });
   } else {
     items.forEach(function (n) { n.classList.add("in"); });

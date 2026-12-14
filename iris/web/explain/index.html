@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How it works · Iris recognition</title>
 <meta name="description" content="How a classical iris recognition system finds an eye, turns its iris into a code and recognises a person, with the project's real results.">
-<link rel="preload" href="fonts/league-spartan-latin.woff2" as="font" type="font/woff2" crossorigin>
+<meta name="theme-color" content="#000000">
 <link rel="preload" href="fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="explain.css">
 <script>document.documentElement.classList.replace("no-js", "js");</script>
@@ -13,358 +13,347 @@
 <body>
 
 <header class="bar">
-  <div class="wrap">
-    <a class="mark" href="#top"><i></i>Iris recognition</a>
-    <nav aria-label="Sections">
-      <a href="#pipeline">Pipeline</a>
-      <a href="#algorithms">Algorithms</a>
-      <a href="#results">Results</a>
-      <a href="#app">The app</a>
-      <a href="#stack">How it is built</a>
-    </nav>
-    <a class="btn quiet app-link" href="/" hidden>Open the app</a>
-  </div>
+  <a class="mark" href="#top" aria-label="Iris recognition, to the top"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15"/><circle cx="16" cy="16" r="6"/></svg>Iris recognition</a>
+  <nav aria-label="Chapters">
+    <a href="#pipeline">Pipeline</a>
+    <a href="#methods">Methods</a>
+    <a href="#results">Results</a>
+    <a href="#app">The app</a>
+  </nav>
+  <a class="btn btn-small app-link" href="/" hidden>Open the app</a>
+  <span class="progress" aria-hidden="true"></span>
 </header>
 
 <main>
 
-<!-- ============================================================ hero -->
-<section class="hero" id="top">
-  <div class="hero-disc"><img src="img/stock/green-eye.webp" alt="Close-up of a green human iris around a black pupil" width="1024" height="1024"></div>
-  <div class="wrap">
-    <div class="hero-copy">
-      <h1>Iris recognition, explained</h1>
-      <p class="lead">A university project that tells people apart by the pattern in the coloured ring of the eye, using classic image processing you can follow step by step.</p>
-      <a class="btn" href="#pipeline">Follow one eye through it</a>
-      <div class="hero-facts">
-        <div><b data-v="casia.metrics.eer|pct2">1.14%</b>equal error rate</div>
-        <div><b data-v="casia.metrics.rank1|pct1">97.4%</b>found at the first guess</div>
-        <div><b data-v="casia.metrics.identities|int">395</b>different eyes tested</div>
-      </div>
-    </div>
+<!-- ============================================================ 1. title: two lines, two inks -->
+<section class="field hero" id="top" aria-labelledby="title">
+  <div class="hero-copy">
+    <h1 id="title" class="hero-title">Iris recognition, explained</h1>
+    <p class="hero-lead">A university project that tells people apart by the pattern in the coloured ring of the eye, with classic image processing you can follow step by step.</p>
+    <a class="btn" href="#eye">Follow one eye</a>
+  </div>
+  <figure class="hero-shot">
+    <img src="img/app-live-known.jpg" alt="The app recognising a registered person: live camera view with the iris rings and the result card" width="1440" height="900">
+  </figure>
+</section>
+
+<!-- ============================================================ 2. scene: into the eye -->
+<section class="field scene f-ink" id="eye" data-scene="eye" style="--hold:2" aria-labelledby="eye-h">
+  <div class="scene-stage">
+    <h2 id="eye-h" class="sr">The idea in one sentence</h2>
+    <p class="stair" data-move>
+      <span>A camera finds the eye.</span>
+      <span>It traces two circles.</span>
+      <span>It unrolls the ring.</span>
+      <span>It reads <span data-v="macro.code_bits|int">8,192</span> bits.</span>
+      <span>And compares them.</span>
+    </p>
+    <figure class="eye-window" data-move>
+      <img src="img/stock/green-eye.webp" alt="Close-up of a green human iris around a black pupil" width="1024" height="1024">
+    </figure>
+    <p class="eye-caption" data-move>The coloured ring around the pupil: folds and freckles no one chose.</p>
   </div>
 </section>
 
-<!-- ============================================================ the idea -->
-<section class="intro" id="idea" aria-labelledby="idea-h">
-  <div class="wrap">
-    <h2 id="idea-h" class="sr">The idea</h2>
-    <p class="statement rise">A camera finds the eye <span class="dot"><img src="img/pipe-crop-L.jpg" alt=""></span>, traces its two circles <span class="dot"><img src="img/pipe-seg-L.png" alt=""></span>, unrolls the ring <span class="dot wide"><img src="img/macro-strip.png" alt=""></span> and turns it into <span data-v="macro.code_bits|int">8,192</span> bits <span class="dot wide"><img src="img/macro-code.png" alt=""></span> to compare.</p>
+<!-- ============================================================ 3. why the iris: two columns, highlighted words -->
+<section class="field why f-paper" id="why" aria-labelledby="why-h">
+  <h2 id="why-h" class="chapter-title rise">Why the iris</h2>
+  <div class="why-text rise">
+    <p>The iris is the coloured ring around the pupil. Its pattern grows in the womb from <mark class="hl-sage">random folding of tissue</mark>, so even <mark class="hl-blush">identical twins</mark> have different irises. Unlike a face, it barely changes with <mark class="hl-slate">age, weight, make-up or a beard</mark>, and it stays <mark class="hl-sage">stable for decades</mark>.</p>
+    <p>Your two eyes have different patterns too, so this project treats <mark class="hl-blush">each eye as its own identity</mark>. Shown an eye, the system names a registered person, says <mark class="hl-slate">not registered</mark> for anyone else, and offers to register them. Green on this page always means <mark class="hl-sage">the same eye</mark>; rose means <mark class="hl-blush">a different eye</mark>.</p>
+  </div>
+  <figure class="why-pics rise">
+    <img src="img/pipe-crop-L.jpg" alt="The left eye of the stock portrait, cut out by the pipeline" width="280" height="280" loading="lazy">
+    <img src="img/pipe-crop-R.jpg" alt="The right eye of the same portrait, a different pattern" width="280" height="280" loading="lazy">
+    <figcaption>One face, two irises: left and right are separate identities.</figcaption>
+  </figure>
+</section>
 
-    <div class="why">
-      <div class="rise">
-        <h2>Why the iris</h2>
-        <p class="lead" style="margin-top:24px">The iris is the coloured ring around the pupil. Its folds and freckles are a pattern no one chose.</p>
+<!-- ============================================================ 4. scene: one frame, nine steps -->
+<section class="field scene f-sage" id="pipeline" data-scene="steps" style="--hold:4.5" aria-labelledby="pipe-h">
+  <div class="scene-stage steps-stage">
+    <div class="steps-copy">
+      <h2 id="pipe-h" class="chapter-title">One frame, nine steps</h2>
+      <div class="steps-say" id="steps-say" aria-live="polite"></div>
+    </div>
+    <div class="steps-media" id="steps-media" aria-hidden="true"></div>
+    <ol class="steps-index" id="steps-index" aria-label="The nine steps"></ol>
+    <ol class="steps-rest" id="steps-rest"></ol>
+  </div>
+</section>
+
+<!-- ============================================================ 5. where the time goes: tiles that grow -->
+<section class="field time f-paper" id="time" aria-labelledby="time-h">
+  <div class="time-head rise">
+    <h2 id="time-h" class="chapter-title">Where the time goes</h2>
+    <p class="lead">Each tile is as tall as the time its stage takes for one eye on a laptop, measured when this page was built. Finding the two circles is most of the work.</p>
+  </div>
+  <div class="time-tiles rise" id="stages" data-ui aria-label="Time each stage takes for one eye"></div>
+</section>
+
+<!-- ============================================================ 6. scene: the ring unrolls -->
+<section class="field scene f-ink" id="unroll" data-scene="unroll" style="--hold:2.5" aria-labelledby="unroll-h">
+  <div class="scene-stage unroll-stage">
+    <h2 id="unroll-h" class="chapter-title">From ring to code</h2>
+    <ol class="unroll-beats" data-move>
+      <li class="b1"><b>Trace two circles.</b> The pupil in red, the iris edge in green; lids and lashes are left out.</li>
+      <li class="b2"><b>Unroll the ring.</b> Each spoke from pupil to edge becomes one column of a <span data-v="strip_rows|int">64</span> × <span data-v="strip_cols|int">512</span> strip.</li>
+      <li class="b3"><b>Read it as bits.</b> A filter keeps two yes-or-no answers per point: <span data-v="macro.code_bits|int">8,192</span> bits, grey where they cannot be trusted.</li>
+    </ol>
+    <figure class="unroll-eye" data-move><img src="img/macro-seg.png" alt="Close-up eye with the pupil circle in red, the iris circle in green and the usable iris tinted green" width="640" height="640" loading="lazy"></figure>
+    <figure class="unroll-strip" data-move><img src="img/macro-strip.png" alt="The iris unrolled into a long grey strip of radial texture" width="1024" height="128" loading="lazy"></figure>
+    <figure class="unroll-code" data-move><img src="img/macro-code.png" alt="The iris code: black and white bits, grey where bits are not trusted" width="1024" height="128" loading="lazy"></figure>
+  </div>
+</section>
+
+<!-- ============================================================ 7. methods: one chapter each -->
+<section class="methods" id="methods" aria-labelledby="methods-h">
+  <div class="field f-paper methods-open">
+    <h2 id="methods-h" class="chapter-title big rise">Why these methods</h2>
+    <p class="lead rise">Six ideas do the work. For each one, what it does in plain words and why it beat the alternative.</p>
+  </div>
+
+  <article class="field method f-slate" aria-labelledby="m1">
+    <div class="method-text rise">
+      <h3 id="m1">Finding the two circles</h3>
+      <p class="plain">The integro-differential operator: try many circles, keep the one where the image jumps most from dark inside to light outside.</p>
+      <p><b>What it does.</b> First the pupil, the darkest round blob. Then the iris edge, searched only on the left and right sides because eyelids usually cover the top. On the webcam the face landmarks give a first guess, and the search stays within 15% of it.</p>
+      <p><b>Why this one.</b> The first prototype used Hough circles, which vote for circles along any edge. It found the pupil but never the faint iris edge, so its equal error rate was <span data-v="casia.legacy.eer|pct1">15.6%</span>. This search brought it to <span data-v="casia.metrics.eer|pct2">1.14%</span>.</p>
+    </div>
+    <figure class="method-fig rise">
+      <div class="pair">
+        <img class="round" src="img/macro-seg.png" alt="Close-up eye with the pupil circle in red, the iris circle in green and the usable iris tinted green" width="640" height="640" loading="lazy">
+        <img class="round" src="img/pipe-search-L.png" alt="Webcam-size eye with a yellow ring showing where the iris edge is searched and the circles found" width="280" height="280" loading="lazy">
       </div>
-      <ul class="why-list rise">
-        <li><div><b>Formed by chance</b>The pattern grows in the womb from random folding of tissue, so even identical twins have different irises.</div></li>
-        <li class="diff"><div><b>Left is not right</b>Your two eyes have different patterns. This project treats each eye as its own identity.</div></li>
-        <li><div><b>Stable for decades</b>Unlike a face, the pattern barely changes with age, weight, make-up or a beard.</div></li>
-        <li><div><b>What the system does</b>It names a registered person, says <i>not registered</i> for anyone else, and offers to register them.</div></li>
+      <figcaption>A close-up eye, and the portrait's eye with the band the seeded search looks in.</figcaption>
+    </figure>
+  </article>
+
+  <article class="field method f-paper" aria-labelledby="m2">
+    <div class="method-text rise">
+      <h3 id="m2">The rubber sheet</h3>
+      <p class="plain">Daugman's rubber-sheet model: unroll the ring between the two circles into a flat rectangle.</p>
+      <p><b>What it does.</b> Each spoke from the pupil edge to the iris edge becomes one column of a strip <span data-v="strip_cols|int">512</span> columns wide and <span data-v="strip_rows|int">64</span> rows high.</p>
+      <p><b>Why this one.</b> The pupil widens in the dark and shrinks in light, which stretches the iris like rubber. Measuring every point as a fraction of the way from pupil to iris edge cancels that, and a head tilt becomes a simple sideways shift of the strip.</p>
+    </div>
+    <figure class="method-fig rise">
+      <img class="round solo" src="img/macro-grid.jpg" alt="Close-up eye with rings and spokes drawn between the pupil and the iris edge" width="640" height="640" loading="lazy">
+      <img class="band" src="img/macro-strip.png" alt="The iris unrolled into a long grey strip of radial texture" width="1024" height="128" loading="lazy">
+      <figcaption>The rings and spokes on the eye become the rows and columns of the strip.</figcaption>
+    </figure>
+  </article>
+
+  <article class="field method f-sage" aria-labelledby="m3">
+    <div class="method-text rise">
+      <h3 id="m3">A code from the texture</h3>
+      <p class="plain">A log-Gabor filter with 2-bit phase coding: a wave-shaped probe asks, at every point, which way the texture leans.</p>
+      <p><b>What it does.</b> Along each row of the strip the filter responds to stripes about <span data-v="filter.wavelength|int">24</span> columns wide. Only the sign of its two outputs is kept, two yes-or-no answers per point: a code of <span data-v="macro.code_shape|shape">16 × 256 × 2</span> bits. Bits on eyelids, lashes or reflections are marked as not to be trusted.</p>
+      <p><b>Why this one.</b> The prototype compared how strong eight Gabor responses were; brightness and contrast changed those numbers. Signs barely change with lighting. Separation between same and different eyes rose from d′ <span data-v="casia.legacy.d_prime|f2">1.85</span> to <span data-v="casia.metrics.d_prime|f2">4.65</span>.</p>
+    </div>
+    <figure class="method-fig rise">
+      <div class="plate"><svg class="chart" id="chart-filter" viewBox="0 0 640 220" role="img" aria-label="The filter's two wave shapes"></svg></div>
+      <img class="band pixel" src="img/macro-code.png" alt="The iris code: black and white bits, grey where bits are not trusted" width="1024" height="128" loading="lazy">
+      <figcaption>The filter's two wave shapes give the two bits; below, the close-up eye's code.</figcaption>
+    </figure>
+  </article>
+
+  <article class="field method f-blush" aria-labelledby="m4">
+    <div class="method-text rise">
+      <h3 id="m4">Comparing two codes</h3>
+      <p class="plain">Masked, shifted Hamming distance: the share of bits that disagree, counting only bits both codes trust.</p>
+      <p><b>What it does.</b> Two random codes disagree on about half their bits, so different eyes score near 0.5. The same eye scores far lower. One code is slid up to <span data-v="matching.max_shift|int">8</span> columns either way, to undo a tilted head, and the best score counts.</p>
+      <p><b>Why this one.</b> Masked bits are skipped, not guessed, and it is fast: the bits are packed 64 to a number, so comparing one eye with <span data-v="pictures.timings_ms.gallery|int">100</span> people takes <span data-v="pictures.timings_ms.match|ms1">1.5 ms</span>.</p>
+    </div>
+    <figure class="method-fig rise">
+      <div class="plate"><svg class="chart" id="chart-shift" viewBox="0 0 640 300" role="img" aria-label="Distance against shift for the same eye and for the other eye"></svg>
+        <p class="legend"><span><i class="k-same"></i>Same eye, photo taken again smaller</span><span><i class="k-diff"></i>Her other eye</span></p></div>
+      <figcaption>The same eye drops lowest when the codes line up; a different eye stays near 0.5 at every shift.</figcaption>
+    </figure>
+  </article>
+
+  <article class="field method f-paper" aria-labelledby="m5">
+    <div class="method-text rise">
+      <h3 id="m5">Waiting for agreement</h3>
+      <p class="plain">The K-frame vote: a name is only shown after several good frames in a row agree on it.</p>
+      <p><b>What it does.</b> Every frame that passes the quality check gets its own answer. The screen changes only when the last <span data-v="matching.votes|int">3</span> answers agree.</p>
+      <p><b>Why this one.</b> A webcam delivers many frames a second, and any one of them can be blurred or half-blinked. Asking for agreement costs a fraction of a second and stops a single bad frame from naming the wrong person.</p>
+    </div>
+    <figure class="method-fig rise">
+      <div class="plate"><svg class="chart" id="chart-vote" viewBox="0 0 640 210" role="img" aria-label="Frames of a recorded session and when the decision changes"></svg></div>
+      <figcaption>Real frames from a recorded session: grey frames failed the gate; the answer changes after <span data-v="vote_example.votes|int">3</span> matching answers in a row.</figcaption>
+    </figure>
+  </article>
+
+  <article class="field method f-slate" aria-labelledby="m6">
+    <div class="method-text rise">
+      <h3 id="m6">The skin around the eye</h3>
+      <p class="plain">Periocular features: describe the lids, folds, lashes and brow instead of the iris.</p>
+      <p><b>What it does.</b> Each eye is cut out level and at a fixed size using its two corners, and the opening is greyed out. LBP records whether each pixel is lighter or darker than its neighbours; HOG records the direction of edges.</p>
+      <p><b>Why this one.</b> At laptop-webcam distance the iris is too small to carry its pattern, but the region around the eye is large and sharp. These descriptors need no training data, so they work with the few shots taken at registration.</p>
+    </div>
+    <figure class="method-fig rise">
+      <div class="trio">
+        <img class="round" src="img/pipe-region-L.png" alt="Aligned grey crop of the eye region with brow" width="280" height="280" loading="lazy">
+        <img class="round" src="img/pipe-region-masked-L.png" alt="The same crop with the eye opening greyed out" width="280" height="280" loading="lazy">
+        <img class="round" src="img/pipe-lbp-L.png" alt="Local binary pattern codes of the crop, a speckled texture image" width="280" height="280" loading="lazy">
+      </div>
+      <figcaption>The aligned region, the opening masked, and the LBP codes the comparison is built from.</figcaption>
+    </figure>
+  </article>
+</section>
+
+<!-- ============================================================ 8. results: stepped figure tiles -->
+<section class="field stats f-olive" id="results" aria-labelledby="res-h">
+  <div class="stat stat-a rise"><b data-v="casia.metrics.eer|pct2">1.14%</b><p>Equal error rate: where wrongly accepting and wrongly rejecting are equally likely, each happens this often.</p></div>
+  <h2 id="res-h" class="chapter-title stats-title rise">What the numbers say</h2>
+  <div class="stat stat-b rise"><b data-v="casia.metrics.rank1|pct1">97.4%</b><p>Shown one image, the closest of <span data-v="casia.metrics.rank1_gallery|int">395</span> registered eyes is the right one.</p></div>
+  <div class="stat stat-c rise"><b data-v="simulation.at_default.single.false_accept|pct1">0.0%</b><p>Strangers let in, of <span data-v="simulation.at_default.single.unknown_probes|int">1,239</span> tries by unregistered eyes.</p></div>
+  <p class="stats-note rise">Tested on CASIA-Iris-Interval: <span data-v="casia.metrics.templates|int">2,639</span> near-infrared close-ups of <span data-v="simulation.subjects|int">249</span> people. The first prototype's equal error rate was <span data-v="casia.legacy.eer|pct1">15.6%</span>.</p>
+</section>
+
+<!-- ============================================================ 9. the live thing: move the threshold -->
+<section class="field threshold f-paper" id="threshold" aria-labelledby="thr-h">
+  <div class="thr-text rise">
+    <h2 id="thr-h" class="chapter-title">Where to draw the line</h2>
+    <p class="lead">Every comparison gives a distance. Same-eye pairs pile up low, different-eye pairs near 0.5. Drag the line: lower is stricter, so fewer strangers get in and more real users are turned away. The app uses <span data-v="matching.threshold|f2">0.40</span>.</p>
+    <div class="readout" aria-live="polite">
+      <div><b id="far">0%</b><span>strangers accepted</span></div>
+      <div><b id="frr">0%</b><span>real users rejected</span></div>
+      <div><b id="far-n">0</b><span>stranger pairs accepted, of a million</span></div>
+    </div>
+  </div>
+  <div class="thr-live rise">
+    <svg class="chart" id="chart-hist" viewBox="0 0 760 300" role="img" aria-label="Distances of same-eye and different-eye pairs on CASIA"></svg>
+    <label class="thr-label" for="thr">Threshold <b id="thr-out">0.40</b></label>
+    <input id="thr" type="range" min="0.20" max="0.55" step="0.005" value="0.40" aria-describedby="thr-help">
+    <p class="sr" id="thr-help">Changes the threshold on the chart and updates the error rates.</p>
+    <p class="legend"><span><i class="k-same"></i>Same eye, <span data-v="casia.metrics.genuine_pairs|int">8,932</span> pairs</span><span><i class="k-diff"></i>Different eyes, <span data-v="casia.metrics.impostor_pairs|int">1,000,000</span> pairs</span></p>
+  </div>
+</section>
+
+<!-- ============================================================ 10. before and after + open set -->
+<section class="field roc f-slate" id="roc" aria-labelledby="roc-h">
+  <div class="roc-text rise">
+    <h2 id="roc-h" class="chapter-title">Before and after</h2>
+    <p class="lead">The curve traces every threshold at once: real users let in (up) against strangers let in (right, on a log scale). Higher on the left is better.</p>
+    <div class="compare">
+      <div><b data-v="casia.legacy.eer|pct1">15.6%</b><span>first prototype, rank-1 <span data-v="casia.legacy.rank1|pct1">26.5%</span></span></div>
+      <div><b data-v="casia.metrics.eer|pct2">1.14%</b><span>this system, rank-1 <span data-v="casia.metrics.rank1|pct1">97.4%</span></span></div>
+    </div>
+  </div>
+  <div class="roc-live rise">
+    <div class="plate"><svg class="chart" id="chart-roc" viewBox="0 0 760 360" role="img" aria-label="ROC curve: real users accepted against strangers accepted"></svg></div>
+    <p class="note">At 1 stranger in 1,000 accepted, <span data-v="casia.metrics.frr_at_far_0.1%|pctinv1">98.3%</span> of real users get in.</p>
+  </div>
+</section>
+
+<section class="field openset f-paper" id="openset" aria-labelledby="open-h">
+  <div class="open-text rise">
+    <h2 id="open-h" class="chapter-title">Who is this, or nobody?</h2>
+    <p class="lead">A real door does not know who will walk up. Half the people were registered (<span data-v="simulation.enrolled_users|int">112</span> users, <span data-v="simulation.gallery_templates|int">537</span> images) and every other image was shown to the system. With both eyes combined, every registered person was named and no stranger got in.</p>
+  </div>
+  <table class="sim rise">
+    <caption class="sr">Open-set identification on CASIA at the app's threshold</caption>
+    <thead><tr><th scope="col">At threshold <span data-v="simulation.default_threshold|f2">0.40</span></th><th scope="col">One eye</th><th scope="col">Both eyes</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Registered people named correctly</th><td data-v="simulation.at_default.single.correct_identify|pct1"></td><td data-v="simulation.at_default.fused.correct_identify|pct1"></td></tr>
+      <tr><th scope="row">Registered people turned away</th><td data-v="simulation.at_default.single.false_reject|pct1"></td><td data-v="simulation.at_default.fused.false_reject|pct1"></td></tr>
+      <tr><th scope="row">Named as someone else</th><td data-v="simulation.at_default.single.misidentify|pct1"></td><td data-v="simulation.at_default.fused.misidentify|pct1"></td></tr>
+      <tr><th scope="row">Strangers let in</th><td data-v="simulation.at_default.single.false_accept|pct1"></td><td data-v="simulation.at_default.fused.false_accept|pct1"></td></tr>
+      <tr><th scope="row">Tries (registered / strangers)</th><td><span data-v="simulation.at_default.single.known_probes|int"></span> / <span data-v="simulation.at_default.single.unknown_probes|int"></span></td><td><span data-v="simulation.at_default.fused.known_probes|int"></span> / <span data-v="simulation.at_default.fused.unknown_probes|int"></span></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============================================================ 11. the webcam -->
+<section class="field webcam f-blush" id="webcam" aria-labelledby="web-h">
+  <div class="web-text rise">
+    <h2 id="web-h" class="chapter-title">The webcam problem</h2>
+    <p class="lead">CASIA's irises are about <span data-v="casia.segmentation.iris_r_median|px0">107 px</span> in radius, lit with near-infrared. A laptop webcam at arm's length gives about <span data-v="webcam.iris_r_median|px0">17 px</span> in ordinary light, and the pattern is gone: across <span data-v="webcam.sessions|int">5</span> sessions one person's own eye scored <span data-v="webcam.matchers.iris.genuine.mean|f2">0.42</span>, almost the <span data-v="casia.metrics.impostor_mean|f2">0.48</span> of two strangers.</p>
+    <div class="web-pics">
+      <figure><img src="img/pipe-crop-L.jpg" alt="Eye crop from the stock photo at its full size" width="280" height="280" loading="lazy"><figcaption>The portrait's eye, iris <span data-v="pictures.eyes.L.scores.iris_px|px0">28 px</span>.</figcaption></figure>
+      <figure><img class="pixel" src="img/webcam-native.png" alt="The same eye shrunk to webcam size, blocky and without texture" loading="lazy"><figcaption>Shrunk to <span data-v="pictures.webcam.iris_px|px0">14 px</span>, as a webcam sees it.</figcaption></figure>
+    </div>
+  </div>
+  <div class="web-live rise">
+    <div class="plate"><svg class="chart" id="chart-radius" viewBox="0 0 760 260" role="img" aria-label="Iris radius in pixels on CASIA and on the webcam"></svg>
+      <p class="legend"><span><i class="k-ink"></i>CASIA images</span><span><i class="k-diff"></i>Webcam frames</span></p></div>
+    <div class="plate"><svg class="chart" id="chart-webcam" viewBox="0 0 760 360" role="img" aria-label="Distances of the same person across sessions for three matchers"></svg>
+      <p class="legend"><span><i class="k-same"></i>Same person, other session</span><span><i class="k-grey"></i>CASIA same eye and strangers, iris code</span></p></div>
+    <p class="note">So the region around the eye and the face were added. Sessions so far come from <span data-v="webcam.people|int">1</span> person, so webcam decisions are marked uncalibrated.</p>
+  </div>
+</section>
+
+<!-- ============================================================ 12. the app -->
+<section class="field app f-ink" id="app" aria-labelledby="app-h">
+  <div class="app-head rise">
+    <h2 id="app-h" class="chapter-title">The app</h2>
+    <ul class="app-tabs" id="app-list" aria-label="Screens"></ul>
+  </div>
+  <figure class="app-shot rise">
+    <div class="screen" id="app-screen"></div>
+    <figcaption class="sr" id="app-cap"></figcaption>
+  </figure>
+  <ul class="app-parts rise" id="app-parts"></ul>
+  <div class="app-disc" id="app-disc" hidden></div>
+</section>
+
+<!-- ============================================================ 13. how it is built -->
+<section class="field stack f-sage" id="stack" aria-labelledby="stack-h">
+  <div class="stack-head rise">
+    <h2 id="stack-h" class="chapter-title">Six tools, one laptop</h2>
+    <p class="lead">Everything runs on the computer the camera is plugged into. Nothing is sent anywhere.</p>
+    <div class="plate arch"><svg class="chart" id="chart-arch" viewBox="0 0 520 330" role="img" aria-label="How the parts connect: browser, web server, camera worker, pipeline, database"></svg></div>
+  </div>
+  <div class="tools rise">
+    <div><h3>Python</h3><p>The language everything is written in: readable, and home to every library below.</p></div>
+    <div><h3>OpenCV</h3><p>Reads images, crops and resizes eyes, unrolls the iris, draws the overlays and runs the face matcher.</p></div>
+    <div><h3>NumPy</h3><p>Does the maths on whole images at once: the filter, the bit codes and the comparisons.</p></div>
+    <div><h3>MediaPipe</h3><p>Finds 478 points on the face, eyes and irises included, in a few milliseconds, offline.</p></div>
+    <div><h3>FastAPI and uvicorn</h3><p>A small web server that streams the camera and answers the page: state, registration, users, settings.</p></div>
+    <div><h3>The browser page</h3><p>Plain HTML, CSS and JavaScript draw the live view, meters, charts and forms. Any browser is the screen.</p></div>
+  </div>
+</section>
+
+<!-- ============================================================ 14. limits and next steps -->
+<section class="field limits f-paper" id="limits" aria-labelledby="lim-h">
+  <h2 id="lim-h" class="chapter-title rise">Limits and next steps</h2>
+  <div class="lim-cols">
+    <div class="rise">
+      <h3>What it cannot do yet</h3>
+      <ul>
+        <li><img class="pixel" src="img/webcam-native.png" alt="" loading="lazy"><div><b>The webcam iris is too small.</b> At about <span data-v="webcam.iris_r_median|px0">17 px</span> the iris code cannot tell people apart; the laptop relies on the eye region and the face.</div></li>
+        <li><img src="img/app-analysis.jpg" alt="" loading="lazy"><div><b>No stranger recorded yet.</b> Webcam thresholds need strangers' scores, so live decisions are labelled uncalibrated.</div></li>
+        <li><img src="img/pipe-frame.jpg" alt="" loading="lazy"><div><b>A photo can fool it.</b> There is no liveness check: this page's own demo plays a still photo to the app.</div></li>
+        <li><img src="img/macro-seg.png" alt="" loading="lazy"><div><b>Lab images, lab results.</b> The <span data-v="casia.metrics.eer|pct2">1.14%</span> comes from near-infrared close-ups, not a webcam in a lit room.</div></li>
       </ul>
     </div>
-  </div>
-</section>
-
-<!-- ============================================================ pipeline -->
-<section class="pipeline" id="pipeline" aria-labelledby="pipe-h">
-  <div class="wrap">
-    <h2 id="pipe-h" class="rise">One frame, nine steps</h2>
-
-    <div class="stages rise" data-ui id="stages" aria-label="Time each stage takes for one eye"></div>
-    <p class="stages-note"><span id="stages-note">Each block is as wide as the time its stage takes for one eye on a laptop, measured when this page was built.</span> Segmentation, finding the circles, is most of the work.</p>
-
-    <div class="steps">
-      <ol id="steps"></ol>
-      <figure class="preview" aria-hidden="true">
-        <div class="frame" id="frame"></div>
-        <figcaption id="frame-cap"></figcaption>
-      </figure>
-    </div>
-  </div>
-</section>
-
-<!-- ============================================================ algorithms -->
-<section class="algos" id="algorithms" aria-labelledby="algo-h">
-  <div class="wrap">
-    <h2 id="algo-h" class="rise">Why these methods</h2>
-    <p class="lead rise">Six ideas do the work. For each one, what it does in plain words and why it beat the alternative.</p>
-
-    <article class="algo rise">
-      <div class="algo-text">
-        <h3>Finding the two circles</h3>
-        <p class="plain">The integro-differential operator: try many circles, keep the one where the image jumps most from dark inside to light outside.</p>
-        <p><b>What it does.</b> First the pupil, the darkest round blob. Then the iris edge, searched only on the left and right sides because eyelids usually cover the top. On the webcam the face landmarks give a first guess, and the search stays within 15% of it.</p>
-        <p><b>Why this one.</b> The first prototype used Hough circles, which vote for circles along any edge. It found the pupil but never the faint iris edge, so its equal error rate was <span data-v="casia.legacy.eer|pct1">15.6%</span>. This search brought it to <span data-v="casia.metrics.eer|pct2">1.14%</span>.</p>
-      </div>
-      <figure class="algo-fig">
-        <div class="pair">
-          <img class="round" src="img/macro-seg.png" alt="Close-up eye with the pupil circle in red, the iris circle in green and the usable iris tinted green" loading="lazy">
-          <img class="round" src="img/pipe-search-L.png" alt="Webcam-size eye with a yellow ring showing where the iris edge is searched and the circles found" loading="lazy">
-        </div>
-        <figcaption>Left: a close-up eye. Right: the eye from the stock photo, with the band the seeded search looks in. Red is the pupil, green the iris and the pixels kept, blue the eyelids.</figcaption>
-      </figure>
-    </article>
-
-    <article class="algo rise">
-      <div class="algo-text">
-        <h3>The rubber sheet</h3>
-        <p class="plain">Daugman's rubber-sheet model: unroll the ring between the two circles into a flat rectangle.</p>
-        <p><b>What it does.</b> Each spoke from the pupil edge to the iris edge becomes one column of a strip <span data-v="strip_cols|int">512</span> columns wide and <span data-v="strip_rows|int">64</span> rows high.</p>
-        <p><b>Why this one.</b> The pupil widens in the dark and shrinks in light, which stretches the iris like rubber. Measuring every point as a fraction of the way from pupil to iris edge cancels that, and a head tilt becomes a simple sideways shift of the strip.</p>
-      </div>
-      <figure class="algo-fig">
-        <img class="round" src="img/macro-grid.jpg" alt="Close-up eye with rings and spokes drawn between the pupil and the iris edge" loading="lazy" style="width:min(100%,420px)">
-        <img class="pill" src="img/macro-strip.png" alt="The iris unrolled into a long grey strip of radial texture" loading="lazy">
-        <figcaption>The rings and spokes on the eye become the rows and columns of the strip.</figcaption>
-      </figure>
-    </article>
-
-    <article class="algo rise">
-      <div class="algo-text">
-        <h3>A code from the texture</h3>
-        <p class="plain">A log-Gabor filter with 2-bit phase coding: a wave-shaped probe asks, at every point, which way the texture leans.</p>
-        <p><b>What it does.</b> Along each row of the strip the filter responds to stripes about <span data-v="filter.wavelength|int">24</span> columns wide. Only the sign of its two outputs is kept, two yes-or-no answers per point: a code of <span data-v="macro.code_shape|shape">16 × 256 × 2</span> bits. Bits on eyelids, lashes or reflections are marked as not to be trusted.</p>
-        <p><b>Why this one.</b> The prototype measured how strong eight Gabor responses were and compared them as plain numbers; brightness and contrast changed those numbers. Signs barely change with lighting, and a log-Gabor filter ignores overall brightness by design. Separation between same and different eyes rose from d′ <span data-v="casia.legacy.d_prime|f2">1.85</span> to <span data-v="casia.metrics.d_prime|f2">4.65</span>.</p>
-      </div>
-      <figure class="algo-fig">
-        <div class="surface"><svg class="chart" id="chart-filter" viewBox="0 0 640 220" role="img" aria-label="The filter's two wave shapes"></svg></div>
-        <img class="pill" src="img/macro-code.png" alt="The iris code: black and white bits, grey where bits are not trusted" loading="lazy" style="image-rendering:pixelated">
-        <figcaption>Top: the filter's two wave shapes, which give the two bits. Bottom: the code of the close-up eye; grey bits are masked.</figcaption>
-      </figure>
-    </article>
-
-    <article class="algo rise">
-      <div class="algo-text">
-        <h3>Comparing two codes</h3>
-        <p class="plain">Masked, shifted Hamming distance: the share of bits that disagree, counting only bits both codes trust.</p>
-        <p><b>What it does.</b> Two random codes disagree on about half their bits, so different eyes score near 0.5. The same eye scores far lower. The comparison is repeated with one code slid up to <span data-v="matching.max_shift|int">8</span> columns either way, to undo a tilted head, and the best score counts.</p>
-        <p><b>Why this one.</b> It is exact about what is unknown (masked bits are skipped, not guessed) and fast: the bits are packed 64 to a number, so comparing one eye with <span data-v="pictures.timings_ms.gallery|int">100</span> people takes <span data-v="pictures.timings_ms.match|ms1">1.5 ms</span>.</p>
-      </div>
-      <figure class="algo-fig">
-        <div class="surface"><svg class="chart" id="chart-shift" viewBox="0 0 640 300" role="img" aria-label="Distance against shift for the same eye and for the other eye"></svg>
-          <div class="legend"><span><i></i>Same eye, photo taken again smaller</span><span><i class="d"></i>Her other eye</span></div></div>
-        <figcaption>Sliding the code: the same eye drops to its lowest score when the two codes line up; a different eye stays near 0.5 at every shift.</figcaption>
-      </figure>
-    </article>
-
-    <article class="algo rise">
-      <div class="algo-text">
-        <h3>Waiting for agreement</h3>
-        <p class="plain">The K-frame vote: a name is only shown after several good frames in a row agree on it.</p>
-        <p><b>What it does.</b> Every frame that passes the quality check gets its own answer. The screen changes only when the last <span data-v="matching.votes|int">3</span> answers agree.</p>
-        <p><b>Why this one.</b> A webcam delivers many frames a second, and any one of them can be blurred or half-blinked. Asking for agreement costs a fraction of a second and stops a single bad frame from naming the wrong person.</p>
-      </div>
-      <figure class="algo-fig">
-        <div class="surface"><svg class="chart" id="chart-vote" viewBox="0 0 640 210" role="img" aria-label="Frames of a recorded session and when the decision changes"></svg></div>
-        <figcaption>Real frames from a recorded webcam session. Frames that fail the gate (grey) are skipped; the screen changes only after <span data-v="vote_example.votes|int">3</span> matching answers in a row. A is a registered user.</figcaption>
-      </figure>
-    </article>
-
-    <article class="algo rise">
-      <div class="algo-text">
-        <h3>The skin around the eye</h3>
-        <p class="plain">Periocular features: describe the lids, folds, lashes and brow instead of the iris.</p>
-        <p><b>What it does.</b> Each eye is cut out level and at a fixed size using its two corners. The opening, iris included, is greyed out. Two classic texture descriptions are taken: LBP, which records whether each pixel is lighter or darker than its neighbours, and HOG, which records the direction of edges.</p>
-        <p><b>Why this one.</b> At laptop-webcam distance the iris is too small to carry its pattern (see the results), but the region around the eye is large and sharp. These descriptors need no training data, so they work with the few shots taken at registration.</p>
-      </div>
-      <figure class="algo-fig">
-        <div class="trio">
-          <img class="round" src="img/pipe-region-L.png" alt="Aligned grey crop of the eye region with brow" loading="lazy">
-          <img class="round" src="img/pipe-region-masked-L.png" alt="The same crop with the eye opening greyed out" loading="lazy">
-          <img class="round" src="img/pipe-lbp-L.png" alt="Local binary pattern codes of the crop, a speckled texture image" loading="lazy">
-        </div>
-        <figcaption>The aligned region, the opening masked, and the LBP codes the comparison is built from.</figcaption>
-      </figure>
-    </article>
-  </div>
-</section>
-
-<!-- ============================================================ results -->
-<section class="results" id="results" aria-labelledby="res-h">
-  <div class="wrap">
-    <h2 id="res-h" class="rise">What the numbers say</h2>
-    <p class="lead rise" style="margin-top:24px">Tested on CASIA-Iris-Interval, a public set of <span data-v="casia.metrics.templates|int">2,639</span> close-up eye images from <span data-v="simulation.subjects|int">249</span> people, taken in near-infrared light.</p>
-
-    <div class="tiles">
-      <h3 class="rise">Three headline figures</h3>
-      <div class="tile t1 rise"><b data-v="casia.metrics.eer|pct2">1.14%</b><p>Equal error rate: at the threshold where wrongly accepting and wrongly rejecting are equally likely, each happens this often.</p></div>
-      <div class="tile t2 rise"><b data-v="casia.metrics.rank1|pct1">97.4%</b><p>Rank-1: shown one image, the closest of <span data-v="casia.metrics.rank1_gallery|int">395</span> registered eyes is the right one.</p></div>
-      <div class="tile t3 rise"><b data-v="simulation.at_default.single.false_accept|pct1">0.0%</b><p>Strangers let in, out of <span data-v="simulation.at_default.single.unknown_probes|int">1,239</span> tries by unregistered eyes.</p></div>
-    </div>
-
-    <div class="block">
-      <div class="rise">
-        <h3>Where to draw the line</h3>
-        <p>Every comparison gives a distance. Pairs of the same eye (green) pile up low, pairs of different eyes (red) pile up near 0.5. Each pile is drawn to its own height. The system accepts anything below a threshold.</p>
-        <p>Move the threshold. Lower is stricter: fewer strangers get in, more real users are turned away. The app uses <span data-v="matching.threshold|f2">0.40</span>.</p>
-      </div>
-      <div class="live rise">
-        <label for="thr">Threshold: <span id="thr-out" class="num">0.40</span></label>
-        <input id="thr" type="range" min="0.20" max="0.55" step="0.005" value="0.40" aria-describedby="thr-help">
-        <p class="sr" id="thr-help">Changes the threshold on the chart and updates the error rates below.</p>
-        <svg class="chart" id="chart-hist" viewBox="0 0 760 300" role="img" aria-label="Distances of same-eye and different-eye pairs on CASIA"></svg>
-        <div class="readout" aria-live="polite">
-          <div><b id="far" class="num">0%</b><span class="small">strangers accepted</span></div>
-          <div><b id="frr" class="num">0%</b><span class="small">real users rejected</span></div>
-          <div><b id="far-n" class="num">0</b><span class="small">stranger pairs accepted, of a million</span></div>
-        </div>
-        <div class="legend" style="margin-top:16px"><span><i></i>Same eye, <span data-v="casia.metrics.genuine_pairs|int">8,932</span> pairs</span><span><i class="d"></i>Different eyes, <span data-v="casia.metrics.impostor_pairs|int">1,000,000</span> pairs</span></div>
-      </div>
-    </div>
-
-    <div class="block">
-      <div class="rise">
-        <h3>Before and after</h3>
-        <p>The ROC curve traces every threshold at once: how many real users are let in (up) against how many strangers are let in (right, on a log scale). The higher the curve sits on the left, the better.</p>
-        <div class="compare" style="margin-top:28px">
-          <div><b data-v="casia.legacy.eer|pct1">15.6%</b><span class="small">equal error rate of the first prototype; rank-1 <span data-v="casia.legacy.rank1|pct1">26.5%</span></span></div>
-          <div><b data-v="casia.metrics.eer|pct2">1.14%</b><span class="small">equal error rate of this system; rank-1 <span data-v="casia.metrics.rank1|pct1">97.4%</span></span></div>
-        </div>
-      </div>
-      <div class="live rise">
-        <svg class="chart" id="chart-roc" viewBox="0 0 760 360" role="img" aria-label="ROC curve: real users accepted against strangers accepted"></svg>
-        <p class="small" style="margin-top:10px">At 1 stranger in 1,000 accepted, <span data-v="casia.metrics.frr_at_far_0.1%|pctinv1">98.3%</span> of real users get in.</p>
-      </div>
-    </div>
-
-    <div class="block">
-      <div class="rise">
-        <h3>Who is this, or nobody?</h3>
-        <p>A real door does not know who will walk up. So half the people were registered (<span data-v="simulation.enrolled_users|int">112</span> users, <span data-v="simulation.gallery_templates|int">537</span> images) and every other image was shown to the system, from registered and unregistered people alike.</p>
-        <p>With both eyes of a person combined, every registered person was named correctly and no stranger got in.</p>
-      </div>
-      <div class="rise">
-        <table class="sim">
-          <caption class="sr">Open-set identification on CASIA at the app's threshold</caption>
-          <thead><tr><th scope="col">At threshold <span data-v="simulation.default_threshold|f2">0.40</span></th><th scope="col">One eye</th><th scope="col">Both eyes</th></tr></thead>
-          <tbody>
-            <tr><th scope="row">Registered people named correctly</th><td data-v="simulation.at_default.single.correct_identify|pct1"></td><td data-v="simulation.at_default.fused.correct_identify|pct1"></td></tr>
-            <tr><th scope="row">Registered people turned away</th><td data-v="simulation.at_default.single.false_reject|pct1"></td><td data-v="simulation.at_default.fused.false_reject|pct1"></td></tr>
-            <tr><th scope="row">Named as someone else</th><td data-v="simulation.at_default.single.misidentify|pct1"></td><td data-v="simulation.at_default.fused.misidentify|pct1"></td></tr>
-            <tr><th scope="row">Strangers let in</th><td data-v="simulation.at_default.single.false_accept|pct1"></td><td data-v="simulation.at_default.fused.false_accept|pct1"></td></tr>
-            <tr><th scope="row">Tries (registered / strangers)</th><td><span data-v="simulation.at_default.single.known_probes|int"></span> / <span data-v="simulation.at_default.single.unknown_probes|int"></span></td><td><span data-v="simulation.at_default.fused.known_probes|int"></span> / <span data-v="simulation.at_default.fused.unknown_probes|int"></span></td></tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-    <div class="block" id="webcam">
-      <div class="rise">
-        <h3>The webcam: what did not work</h3>
-        <p>CASIA's irises are about <span data-v="casia.segmentation.iris_r_median|px0">107 px</span> in radius and lit with near-infrared, which shows the texture even in dark eyes. A laptop webcam at arm's length gives an iris of about <span data-v="webcam.iris_r_median|px0">17 px</span> in ordinary light.</p>
-        <p>At that size the pattern is gone. Across <span data-v="webcam.sessions|int">5</span> recorded sessions of one person, their own eye scored <span data-v="webcam.matchers.iris.genuine.mean|f2">0.42</span> against itself with the iris code: almost the <span data-v="casia.metrics.impostor_mean|f2">0.48</span> of two strangers on CASIA. That is why the region around the eye and the face were added.</p>
-      </div>
-      <div class="rise" style="display:grid;gap:14px">
-        <div class="live"><svg class="chart" id="chart-radius" viewBox="0 0 760 260" role="img" aria-label="Iris radius in pixels on CASIA and on the webcam"></svg>
-          <div class="legend"><span><i class="m"></i>CASIA images</span><span><i class="d"></i>Webcam frames</span></div></div>
-        <div class="webcam-pics">
-          <figure><img src="img/pipe-crop-L.jpg" alt="Eye crop from the stock photo at its full size" loading="lazy"><figcaption>The stock photo's eye, iris <span data-v="pictures.eyes.L.scores.iris_px|px0">28 px</span>.</figcaption></figure>
-          <figure><img src="img/webcam-native.png" alt="The same eye shrunk to webcam size, blocky and without texture" loading="lazy" style="image-rendering:pixelated"><figcaption>The same eye shrunk to <span data-v="pictures.webcam.iris_px|px0">14 px</span>, as a webcam sees it.</figcaption></figure>
-        </div>
-      </div>
-    </div>
-
-    <div class="block">
-      <div class="rise">
-        <h3>Three ways to compare on the webcam</h3>
-        <p>The same <span data-v="webcam.sessions|int">5</span> sessions, scored three ways. All three give a distance, where 0 means identical. A matcher is useful when the same person scores far below where strangers sit; for the iris code that is known from CASIA.</p>
-        <p>Sessions so far come from <span data-v="webcam.people|int">1</span> person, so where strangers sit on the webcam is still unknown and the app marks its decisions <i>uncalibrated</i>.</p>
-      </div>
-      <div class="live rise">
-        <svg class="chart" id="chart-webcam" viewBox="0 0 760 360" role="img" aria-label="Distances of the same person across sessions for three matchers"></svg>
-        <div class="legend"><span><i></i>Same person, other session</span><span><i class="k"></i>CASIA same eye and strangers, iris code only</span></div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ============================================================ the app -->
-<section class="app" id="app" aria-labelledby="app-h">
-  <div class="wrap app-grid">
-    <ul class="app-list" id="app-list">
-      <li><h2 id="app-h">The app</h2></li>
-    </ul>
-    <div class="app-stage">
-      <figure class="app-shot">
-        <div class="app-disc" id="app-disc"></div>
-        <div class="screen" id="app-screen"></div>
-        <figcaption class="sr" id="app-cap"></figcaption>
-      </figure>
-      <ul class="app-parts" id="app-parts"></ul>
-    </div>
-  </div>
-</section>
-
-<!-- ============================================================ stack -->
-<section class="stack" id="stack" aria-labelledby="stack-h">
-  <div class="wrap">
-    <div class="panel">
-      <div>
-        <h2 id="stack-h">Six tools, one laptop</h2>
-        <p style="margin-top:24px;max-width:36ch">Everything runs on the computer the camera is plugged into. Nothing is sent anywhere.</p>
-        <div class="arch"><svg class="chart" id="chart-arch" viewBox="0 0 520 330" role="img" aria-label="How the parts connect: browser, web server, camera worker, pipeline, database"></svg></div>
-        <div class="shaped"><img src="img/stock/portrait.jpg" alt="Portrait of a woman with red hair, the stock photo used for every demonstration on this page" loading="lazy"></div>
-      </div>
-      <div class="tools">
-        <div><h3>Python</h3><p>The language everything is written in.</p><p class="why-tool">Readable, and home to every library below.</p></div>
-        <div><h3>OpenCV</h3><p>Reads images, crops and resizes eyes, unrolls the iris, draws the overlays, and runs the face matcher.</p><p class="why-tool">The standard toolbox for classic computer vision.</p></div>
-        <div><h3>NumPy</h3><p>Does the maths on whole images at once: the filter, the bit codes and the comparisons.</p><p class="why-tool">Fast array arithmetic without writing C.</p></div>
-        <div><h3>MediaPipe</h3><p>Finds 478 points on the face, the eyes and irises included, in a few milliseconds.</p><p class="why-tool">Locating the eye is the one step a ready-made model does better; it runs offline.</p></div>
-        <div><h3>FastAPI and uvicorn</h3><p>A small web server that streams the camera and answers the page: state, registration, users, settings.</p><p class="why-tool">A whole server in one Python file.</p></div>
-        <div><h3>The browser page</h3><p>Plain HTML, CSS and JavaScript draw the live view, meters, charts and forms.</p><p class="why-tool">Nothing to install: any browser is the screen.</p></div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ============================================================ limits -->
-<section class="limits" id="limits" aria-labelledby="lim-h">
-  <div class="wrap">
-    <h2 id="lim-h" class="rise">Limits and next steps</h2>
-    <div class="cols">
-      <div class="rise">
-        <div class="head"><h3>What it cannot do yet</h3><span>4 limits</span></div>
-        <ul>
-          <li><img src="img/webcam-native.png" alt="" loading="lazy" style="image-rendering:pixelated"><div><b>The webcam iris is too small</b>At about <span data-v="webcam.iris_r_median|px0">17 px</span> the iris code cannot tell people apart. Recognition on the laptop rests on the eye region and the face.</div></li>
-          <li><img src="img/app-analysis.jpg" alt="" loading="lazy" style="object-position:70% 30%"><div><b>No stranger recorded yet</b>Thresholds for the webcam matchers need strangers' scores, so live decisions are labelled uncalibrated.</div></li>
-          <li><img src="img/pipe-frame.jpg" alt="" loading="lazy"><div><b>A photo can fool it</b>There is no liveness check: this page's own demo plays a still photo to the app.</div></li>
-          <li><img src="img/macro-seg.png" alt="" loading="lazy"><div><b>Lab images, lab results</b>The <span data-v="casia.metrics.eer|pct2">1.14%</span> comes from near-infrared close-ups, not from a webcam in a lit room.</div></li>
-        </ul>
-      </div>
-      <div class="rise">
-        <div class="head"><h3>What comes next</h3><span>4 steps</span></div>
-        <ul>
-          <li><span class="bullet m" aria-hidden="true"></span><div><b>Record a second person</b>Gives the stranger scores: false-accept rates and calibrated thresholds for each webcam matcher.</div></li>
-          <li><span class="bullet m" aria-hidden="true"></span><div><b>Bring the iris closer</b>A near-infrared camera or a clip-on macro lens would give the iris code the pixels it needs.</div></li>
-          <li><span class="bullet m" aria-hidden="true"></span><div><b>Check for a live eye</b>Blinks, pupil response to light or small head movements would stop a printed photo.</div></li>
-          <li><span class="bullet m" aria-hidden="true"></span><div><b>Speed up the slowest step</b>Finding the circles takes most of each frame's time; a coarse-to-fine search would cut it.</div></li>
-        </ul>
-      </div>
+    <div class="rise">
+      <h3>What comes next</h3>
+      <ul class="next">
+        <li><div><b>Record a second person.</b> Gives the stranger scores: false-accept rates and calibrated thresholds for each webcam matcher.</div></li>
+        <li><div><b>Bring the iris closer.</b> A near-infrared camera or a clip-on macro lens would give the iris code the pixels it needs.</div></li>
+        <li><div><b>Check for a live eye.</b> Blinks, pupil response to light or small head movements would stop a printed photo.</div></li>
+        <li><div><b>Speed up the slowest step.</b> Finding the circles takes most of each frame's time; a coarse-to-fine search would cut it.</div></li>
+      </ul>
     </div>
   </div>
 </section>
 
 </main>
 
-<footer class="foot">
-  <div class="wrap">
-    <div class="foot-mark">
-      <svg viewBox="0 0 1200 240" aria-hidden="true"><g transform="translate(120 120)"><circle r="116" fill="#0a0a0a"/><circle r="92" fill="#1f6b3a"/><circle r="80" fill="#c3edce"/><circle r="18" fill="#0a0a0a"/><circle cx="-8" cy="-8" r="7" fill="#f8f8f8"/></g><g transform="translate(360 120)"><circle r="116" fill="#0a0a0a"/><circle r="92" fill="#1f6b3a"/><circle r="80" fill="#c3edce"/><circle r="24" fill="#0a0a0a"/><circle cx="-11" cy="-11" r="7" fill="#f8f8f8"/></g><g transform="translate(600 120)"><circle r="116" fill="#0a0a0a"/><circle r="92" fill="#1f6b3a"/><circle r="80" fill="#c3edce"/><circle r="30" fill="#0a0a0a"/><circle cx="-14" cy="-14" r="7" fill="#f8f8f8"/></g><g transform="translate(840 120)"><circle r="116" fill="#0a0a0a"/><circle r="92" fill="#1f6b3a"/><circle r="80" fill="#c3edce"/><circle r="37" fill="#0a0a0a"/><circle cx="-17" cy="-17" r="7" fill="#f8f8f8"/></g><g transform="translate(1080 120)"><circle r="116" fill="#0a0a0a"/><circle r="92" fill="#1f6b3a"/><circle r="80" fill="#c3edce"/><circle r="43" fill="#0a0a0a"/><circle cx="-19" cy="-19" r="7" fill="#f8f8f8"/></g></svg>
-      <p class="foot-name">Iris recognition</p>
-      <p class="small">The same iris with its pupil widening, as it does in dim light. The rubber sheet unrolls all five to the same strip.</p>
-    </div>
-    <div class="foot-cols">
-      <div><h4>On this page</h4><ul><li><a href="#pipeline">Pipeline</a></li><li><a href="#algorithms">Algorithms</a></li><li><a href="#results">Results</a></li><li><a href="#app">The app</a></li><li><a href="#stack">How it is built</a></li><li><a href="#limits">Limits</a></li></ul></div>
-      <div>
-        <h4>Pictures</h4>
-        <p class="credits">Every pipeline picture and app screenshot is made from <a href="https://commons.wikimedia.org/wiki/File:Woman_redhead_natural_portrait_1.jpg">“Woman redhead natural portrait 1”</a> by dusdin on Flickr, cropped by Gridge, <a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a>, via Wikimedia Commons; the app played it in place of the webcam.</p>
-        <p class="credits">Close-up eye: <a href="https://www.rawpixel.com/image/5925178/photo-image-public-domain-eye-free">“Free green eye photo”</a>, <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>, via rawpixel.</p>
-        <p class="credits">CASIA-Iris-Interval images are not shown: its licence does not allow redistribution. Only numbers computed from them appear.</p>
-      </div>
-      <div><h4>About</h4><p class="credits">A university biometrics project. Numbers come from the project's result files, built into this page on <span data-v="built|text"></span>. Type: League Spartan and Figtree (SIL Open Font License).</p></div>
-    </div>
+<!-- ============================================================ footer: tiles -->
+<footer class="foot" aria-labelledby="foot-h">
+  <div class="tile t-state"><p>The same iris with its pupil widening, as it does in dim light. The rubber sheet unrolls all five to the same strip.</p>
+    <svg class="pupils" viewBox="0 0 600 120" aria-hidden="true"><g fill="none"><circle cx="60" cy="60" r="54" fill="#b7c8be"/><circle cx="60" cy="60" r="12" fill="#1c1c1c"/><circle cx="180" cy="60" r="54" fill="#b7c8be"/><circle cx="180" cy="60" r="18" fill="#1c1c1c"/><circle cx="300" cy="60" r="54" fill="#b7c8be"/><circle cx="300" cy="60" r="24" fill="#1c1c1c"/><circle cx="420" cy="60" r="54" fill="#b7c8be"/><circle cx="420" cy="60" r="30" fill="#1c1c1c"/><circle cx="540" cy="60" r="54" fill="#b7c8be"/><circle cx="540" cy="60" r="36" fill="#1c1c1c"/></g></svg></div>
+  <nav class="tile t-nav" aria-label="On this page"><ul><li><a href="#pipeline">Pipeline</a></li><li><a href="#methods">Methods</a></li><li><a href="#results">Results</a></li><li><a href="#webcam">The webcam</a></li><li><a href="#app">The app</a></li><li><a href="#limits">Limits</a></li></ul></nav>
+  <div class="tile t-credits">
+    <p>Every pipeline picture and app screenshot is made from <a href="https://commons.wikimedia.org/wiki/File:Woman_redhead_natural_portrait_1.jpg">“Woman redhead natural portrait 1”</a> by dusdin on Flickr, cropped by Gridge, <a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a>, via Wikimedia Commons. Close-up eye: <a href="https://www.rawpixel.com/image/5925178/photo-image-public-domain-eye-free">“Free green eye photo”</a>, <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>, via rawpixel.</p>
+    <p>CASIA-Iris-Interval images are not shown: its licence does not allow redistribution. Numbers come from the project's result files, built on <span data-v="built|text"></span>. Type: League Spartan and Figtree (SIL Open Font License).</p>
   </div>
+  <div class="tile t-name"><h2 id="foot-h">Iris recognition</h2></div>
+  <a class="tile t-go" href="#top"><span>Back to the first eye</span><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 40V8M10 22 24 8l14 14"/></svg></a>
 </footer>
 
 <script src="data.js"></script>

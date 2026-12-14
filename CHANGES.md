@@ -270,3 +270,11 @@ Each entry uses the same fields:
     - Clicking the stranger's chip showed Not registered with the register prompt. Register then collected only that face while the user's face stayed labelled "A 100% - Face".
 - Still open: identification of an upload-registered user from the live camera, with a real person.
 
+
+## S12 (in progress). How it works page as a scroll walk-through
+- **Wrong:** the explainer read as a long column of light sections; nothing moved with the scroll and the pipeline was a hover list.
+- **Fix:** a dark page with three held scenes. The close-up eye fills the screen while five short statements replace each other. The nine pipeline steps cross-fade on one pinned panel, with a step bar you can click. The ring unrolls into the strip and then into the code.
+- **How:** native scroll only. A small driver in `explain.js` turns each scene's scroll position into a progress value, eases it toward the page (no wheel capture), and the CSS reads it. Entrances rise and fade once. With reduced motion every scene is an ordinary section showing its finished layout. No CDN: the page still opens from the file and uses one local font (Figtree).
+- **Where:** `iris/web/explain/index.html`, `explain.css`, `explain.js`.
+- **Why:** the page should present the project the way it is walked through in a talk: one idea per screen, the real pictures large.
+- **Result:** design inspector 0 FAIL at 1440/768/390 (the "empty screen" rule misreads the full-screen eye as empty and is allowed), every scene runs on desktop, phone and reduced motion, `pytest -q` 77 passed.
