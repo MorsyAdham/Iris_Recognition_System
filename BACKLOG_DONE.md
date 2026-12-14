@@ -83,3 +83,14 @@ Completed steps, newest last. Each entry records the date and how it was verifie
   - Caveats:
     - The impostor side is one person in one session.
     - The live check replays recorded webcam frames; it was not a person sitting at the camera.
+
+## S11. Upload mode, shot counts and several people at once (2026-12-15)
+- A Live / Upload switch: photos and videos are identified, or registered as a user, through the camera's own steps. Settings hold the iris shots per eye (3–20) and the face shots (3–40), used by live, upload and session registration. Up to 4 faces are tracked, voted on and labelled at once, live and in uploads, and every matcher's answer is shown per face (see CHANGES.md).
+- **Verified** on recorded sessions of two real people, on a scratch database (face matcher at 0.68; Settings set to 7 iris shots per eye and 12 face shots):
+  - The user was registered from 10 photos (R 4 iris shots, 10 face shots, capped by what passed the gate). The second person was registered from a video (L 7, R 7, 12 face shots).
+  - Each was identified from a different photo and a different video. For the second person these were later frames of their only session.
+  - A group photo and a group video identified both people at once.
+  - Played as the live camera: Second in 96 of 96 results and User in 93 of 93. A short session of the user that scores poorly throughout gave User in 52 of 62. The group clip identified both tracks at once (96 of 96 each).
+  - The second person was Not registered in a photo (0.872) and a video (0.883) before their registration.
+  - `pytest -q` passes 78 of 78. The upload tests run without a camera.
+  - Caveat: the live legs replay recorded frames, as in S7a, not people at the camera.

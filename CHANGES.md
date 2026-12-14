@@ -221,7 +221,7 @@ Each entry uses the same fields:
 - **Why:** the page is also the presentation deck, so the numbers must stay true when the results change. A build step from result files does that, where hand-typed numbers would go stale. CASIA's licence forbids redistributing its images and the backlog forbids team faces, so every picture of a person is a credited stock photo.
 - **Result:** the page passes the design inspector at 1440, 768 and 390 px with 0 FAIL. It shows CASIA EER 1.14%, rank-1 97.4% and d′ 4.65, against the prototype's EER 15.6%. With the current five webcam sessions of one person (`python -m iris.session --evaluate --out results/eval/webcam.json`), genuine distances are: iris 0.424 ± 0.023 (206 of 498 frames usable), eye region 0.118 ± 0.022, face 0.214 ± 0.092. The median webcam iris radius is 17.3 px, against 107 px on CASIA. `pytest -q` passes 69 of 69.
 
-## S11 (in progress). Upload mode and registration shot counts
+## S11. Upload mode and registration shot counts
 - **Wrong:** no `IMPROVEMENT_PLAN.md` §2 defect; this is new work. People could only be registered and identified through the live camera, and the shots a registration keeps were fixed at 5 per eye and 10 face shots.
 - **Fix:**
   - A Live / Upload switch on the Live page. Upload identifies photos and videos, or registers a person from them.
@@ -296,7 +296,25 @@ Each entry uses the same fields:
     - `pytest -q` passes 77 of 77. A new test covers a different person on the same track: the old name holds for 1 frame, is dropped after 2, the tentative answer shows meanwhile, and the 3rd frame decides.
     - Demo (1482 × 863 window, two faces): no scrolling (page height 863 = window).
     - Clicking the stranger's chip showed Not registered with the register prompt. Register then collected only that face while the user's face stayed labelled "A 100% - Face".
-- Still open: identification of an upload-registered user from the live camera, with a real person.
+- **Acceptance check** (2026-12-15). Recorded sessions of two real people (the user in 6 sessions, a second person in 1 session of 80 frames) were turned into photos, videos and side-by-side group pictures. `Engine` ran with the real tracker and matchers on a scratch database. The face matcher decided at 0.68, and Settings were set to 7 iris shots per eye and 12 face shots.
+  - Registration:
+    - The user was registered from 10 photos of one session: R 4 iris shots (L had fewer than 3 good shots and was dropped) and 10 face shots. Both counts are capped by what passed the gate, below the 7 and 12 asked for.
+    - The second person was registered from a video of frames 0–29 of their session: L 7, R 7 iris shots and 12 face shots, exactly the Settings counts. The frames that failed the gate were listed (blurry, eye_closed, seg:occluded).
+  - Not registered: before their registration, a photo of the second person was Not registered (face 0.872), and so was a 20-frame video (0.883).
+  - Identified from uploads (face distance; the photos and videos are from other sessions than the registration):
+    - User: from a photo, at 0.136; from a 40-frame video, at 0.223.
+    - Second person: from a photo, at 0.203; from a 20-frame video, at 0.307. These come from later frames of the same session, since only one session of them exists, so it is a weaker test.
+  - Two people at once, both registered:
+    - A group photo identified each person (second person 0.114, user 0.132).
+    - A 30-frame group video gave each person their own vote (0.243 and 0.265).
+  - Live, with recordings played as the camera (`DemoSource`, about 25 s each):
+    - The second person: Second in 96 of 96 results.
+    - The user, session 2026-12-12 21:31: User in 93 of 93.
+    - The user, session 2026-12-13 19:40 (21 frames, looped): User in 52 of 62 results and Not registered in 10. One frame scores 0.797 and keeps recurring in the loop. This session's other frames score 0.44–0.52, well above the user's usual 0.1–0.3.
+    - The two-person group clip: track 1 User in 96 of 96, track 2 Second in 96 of 96, at the same time.
+  - The iris code identified nobody in uploads (0.38–0.49), as expected at webcam resolution.
+  - `pytest -q` passes 78 of 78.
+  - Caveat: the live legs replay recorded webcam frames, as in S7a, not people sitting at the camera. The faces used are not committed.
 
 
 ## S12. How it works page as a scroll story

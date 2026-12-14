@@ -21,20 +21,6 @@ Run every command from the repo root with `.venv\Scripts\python`.
 **Order (user, 2026-12-13):** S7a, S7 and S8 each need a second person in front of the camera (impostor scores, an unregistered person). They wait until one can be recorded; S10 was done first.
 **2026-12-14:** a session of a second person had been recorded, so S7a was done ahead of S11 (the user left the choice to the assistant): its calibration was what S11's "Not registered" check was waiting for.
 
-## S11. Upload mode and more registration shots (user, 2026-12-13)
-**Goal:** register and identify people from uploaded images, not only the live camera.
-- On the Live page, a switch between **Live** (camera) and **Upload** (static images).
-- Upload mode: drop or pick one or more photos of a face, or a video (its frames are sampled, gated and voted on like the live camera; the same `DemoSource`-style reader plays it). Each photo goes through the same pipeline (landmarks, eye crops, gate, every matcher) and shows the same panels as live: eye crops, segmentation, strip, the result card (name and distance, or Not registered).
-- Register from uploads: pick several photos or a video of one person, name them, and save them as a user (iris shots per eye plus raw shots, like live registration). Photos that fail the gate are listed with the reason, not silently dropped.
-- Settings: the number of shots per eye for registration, above the current fixed 5 (with the minimum of 3 kept), and the number of raw shots.
-- The upload size and type limits are shown beside the field. Works without a camera.
-
-- Several people at once (user, 2026-12-13), live and in uploads: each face gets its own box, label and vote. A click on a face chooses the one the panels follow and the one registered. A group photo or video gives one result per person.
-
-**Status (2026-12-13):** built and tested; the file checks pass with the face matcher (see CHANGES.md). Open: the live-camera check of an upload-registered user, and two real people in view at once. The eye-region false accept is fixed by S7a's calibration (the face matcher now decides, at 0.68).
-
-**Accept:** two people in view are identified at the same time (live and in an uploaded group photo); a person registered from uploaded photos, and one registered from an uploaded video, are each identified from a different uploaded photo, from a different video and from the live camera. An uploaded photo of an unregistered person gives Not registered. The shot count from Settings is used by live and upload registration. Tests cover the upload endpoints without a camera.
-
 ## S7. Local UI (the second priority)
 **Goal:** a polished local app that runs from one command.
 - Stack: FastAPI + uvicorn server (camera and pipeline in Python), browser front end served at `http://127.0.0.1:8000`, MJPEG or WebSocket video stream.
