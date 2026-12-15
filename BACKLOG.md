@@ -20,22 +20,7 @@ Run every command from the repo root with `.venv\Scripts\python`.
 
 **Order (user, 2026-12-13):** S7a, S7 and S8 each need a second person in front of the camera (impostor scores, an unregistered person). They wait until one can be recorded; S10 was done first.
 **2026-12-14:** a session of a second person had been recorded, so S7a was done ahead of S11 (the user left the choice to the assistant): its calibration was what S11's "Not registered" check was waiting for.
-
-## S7. Local UI (the second priority)
-**Goal:** a polished local app that runs from one command.
-- Stack: FastAPI + uvicorn server (camera and pipeline in Python), browser front end served at `http://127.0.0.1:8000`, MJPEG or WebSocket video stream.
-- Load the `design-taste-frontend` skill in app-screen mode before building.
-- Main screen:
-  - live video with a face/eye overlay and a distance guide ("move closer");
-  - side panel showing the latest snapshot, left/right eye crops, the segmentation overlay, the unwrapped strip, then the result card (name + confidence, or **Not registered**).
-- Unknown flow:
-  - a prompt asks "Register this person?" with a cooldown so it does not repeat;
-  - a guided multi-shot capture (≥ 3 per eye with progress);
-  - name entry and save.
-- Users page: list, view, delete. Settings: camera index, threshold.
-- `python -m iris.app` starts it.
-
-**Accept:** a person can register through the UI end to end and is then identified live; an unregistered person is reported as such and offered registration.
+**2026-12-15:** S7 closed with that second person's recorded session as the unregistered person.
 
 ## S8. Webcam threshold calibration + tests + polish
 - Collect webcam templates (the user plus volunteers), plot genuine and impostor distances, set the threshold, and record the results in the README.

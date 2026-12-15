@@ -94,3 +94,17 @@ Completed steps, newest last. Each entry records the date and how it was verifie
   - The second person was Not registered in a photo (0.872) and a video (0.883) before their registration.
   - `pytest -q` passes 78 of 78. The upload tests run without a camera.
   - Caveat: the live legs replay recorded frames, as in S7a, not people at the camera.
+
+## S7. Local UI (2026-12-15)
+- `python -m iris.app` (or `run.bat` / `run.sh`) serves the app at `http://127.0.0.1:8000`. It has these screens:
+  - Live: video with a face/eye overlay and a distance guide, the snapshot, the eye crops, the segmentation, the strip and the result card.
+  - Register: the prompt with a 30 s cooldown, then guided multi-shot capture with per-eye progress, a name and save.
+  - Users: list, view, delete.
+  - Settings: camera, threshold, shot counts.
+  - Analysis and Upload, from S7a and S11.
+- **Verified** through the app's own endpoints (the calls `app.js` makes), on a scratch database, with recorded webcam sessions played as the camera (`--demo`), face matcher at 0.68:
+  - Empty database, user session 1: Not registered, and "Register this person?" offered. `register/start` captured L 5 and R 5 iris shots and 10 face shots (minimum 3 per eye), then `register/save` stored "User". The same clip then gave User at a distance of 0.019–0.033.
+  - User session 2, played live: User in 132 of 132 results, and the prompt never shown.
+  - The second person's session: Not registered in 143 of 143 results, with the prompt offered. After Dismiss, the prompt stayed hidden (cooldown).
+  - `pytest -q`: 78 passed.
+  - Caveats: the camera frames were replayed from recordings, not a person at the camera. The Chrome extension was not connected, so the page's buttons were driven through their endpoints and not clicked.

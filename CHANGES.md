@@ -147,7 +147,7 @@ Each entry uses the same fields:
 - **Result:** 2.4 good frames/s at 25–40 cm while the CPU was also rebuilding CASIA (5.7/s without that load); 11 of 12 random overlays correct by eye. CASIA results are unchanged (EER 1.14%, rank-1 97.4%), because unseeded segmentation follows the same code path.
 
 
-## S7 (in progress). Local web app
+## S7. Local web app
 - **Wrong:** the project had no user interface: the live pipeline only had an OpenCV debug window, with no way to register people, list or delete them, or change settings.
 - **Fix:** `python -m iris.app` (or `run.bat` / `run.sh`), a FastAPI server with a browser front end on 127.0.0.1.
 - **How:**
@@ -157,7 +157,13 @@ Each entry uses the same fields:
   - The camera is released 10 s after the last page closes. A second launch only reopens the browser.
   - `iris.record` saves face crops and landmarks for offline experiments.
 - **Where:** `iris/app.py`, `iris/web/`, `iris/camera.py`, `iris/record.py`, `iris/periocular.py` (started), `run.bat`, `run.sh`, `requirements.txt`, `tests/test_app.py`, `README.md`.
-- **Result:** the app works end to end, and registration and the users list work. The live check found that the user is never recognised: the iris code is at chance level on this webcam (see S7a). S7 stays open until S7a gives the app a working matcher.
+- **Why:** the camera and pipeline stay in Python, and the browser gives a richer interface than an OpenCV window, with no extra install.
+- **Result:**
+  - The first live check found that the user was never recognised: the iris code is at chance level on this webcam. S7a added the face matcher.
+  - Acceptance check (2026-12-15), on a scratch database, with recorded sessions played as the camera:
+    - The unregistered user was offered registration. The guided capture took 5 + 5 iris shots and 10 face shots, and the user was saved.
+    - A second session of the user gave User in 132 of 132 live results.
+    - The second person was Not registered in 143 of 143 results, offered registration, and kept quiet by the cooldown after Dismiss.
 
 
 ## S7a. Webcam matchers and session analysis
